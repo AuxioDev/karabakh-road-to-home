@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "core/GameState.h"
+#include "core/GameConfig.h"
 
 struct MenuButton {
     std::string label;
@@ -17,7 +18,7 @@ struct MenuButton {
 
 class Menu {
 public:
-    Menu(int screenW, int screenH);
+    Menu(int screenW, int screenH, GameConfig* cfg);
     ~Menu();
 
     void Update(float dt);
@@ -43,6 +44,8 @@ private:
         bool      hovered;
         float     hoverAlpha;
     };
+
+    GameConfig* config;
 
     int   screenW, screenH;
     float elapsed;

@@ -28,8 +28,8 @@ static Color LerpColor(Color a, Color b, float t) {
     };
 }
 
-Menu::Menu(int w, int h)
-    : screenW(w), screenH(h), elapsed(0.0f),
+Menu::Menu(int w, int h, GameConfig* cfg)
+    : config(cfg), screenW(w), screenH(h), elapsed(0.0f),
       nextState(GameState::MAIN_MENU), shouldTransition(false),
       shouldQuit(false), titleAlpha(0.0f), bgLoaded(false),
       shaderLoaded(false), shaderTimeLoc(-1), shaderGrainLoc(-1),
@@ -165,7 +165,7 @@ void Menu::Draw() {
 
     if (shaderLoaded) {
         SetShaderValue(postShader, shaderTimeLoc,  &elapsed, SHADER_UNIFORM_FLOAT);
-        float grain = 0.032f;
+        float grain = config ? config->grainIntensity : 0.032f;
         SetShaderValue(postShader, shaderGrainLoc, &grain,   SHADER_UNIFORM_FLOAT);
         BeginShaderMode(postShader);
             DrawTextureRec(renderTarget.texture, src, { 0, 0 }, WHITE);

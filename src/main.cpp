@@ -1,5 +1,7 @@
 #include "raylib.h"
 #include "core/GameState.h"
+#include "core/GameConfig.h"
+#include "core/ConfigIO.h"
 #include "menu/Menu.h"
 
 int main() {
@@ -16,9 +18,12 @@ int main() {
     SetTargetFPS(60);
 
     {
-        // Block scope ensures Menu destructor fires before CloseWindow()
+        // Block scope ensures destructors fire before CloseWindow()
+        GameConfig config;
+        ConfigIO::Load("data/config.ini", config);
+
         GameState state = GameState::MAIN_MENU;
-        Menu menu(W, H);
+        Menu menu(W, H, &config);
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
             float dt = GetFrameTime();
@@ -80,6 +85,8 @@ int main() {
                 default: break;
             }
         }
+
+        ConfigIO::Save("data/config.ini", config);
     }
 
     CloseWindow();
