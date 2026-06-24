@@ -3,10 +3,15 @@
 #include "menu/Menu.h"
 
 int main() {
-    const int W = 1280, H = 720;
-
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-    InitWindow(W, H, "Karabakh: The Road Home");
+    InitWindow(1280, 720, "Karabakh: The Road Home");
+
+    int monitor = GetCurrentMonitor();
+    int W = GetMonitorWidth(monitor);
+    int H = GetMonitorHeight(monitor);
+    SetWindowSize(W, H);
+    ToggleFullscreen();
+
     SetTargetFPS(60);
 
     {
