@@ -3,6 +3,7 @@
 #include "core/GameConfig.h"
 #include "core/ConfigIO.h"
 #include "menu/Menu.h"
+#include "screens/SettingsScreen.h"
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
@@ -22,8 +23,9 @@ int main() {
         GameConfig config;
         ConfigIO::Load("data/config.ini", config);
 
-        GameState state = GameState::MAIN_MENU;
-        Menu menu(W, H, &config);
+        GameState      state    = GameState::MAIN_MENU;
+        Menu           menu(W, H, &config);
+        SettingsScreen settings(W, H, &config);
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
             float dt = GetFrameTime();
@@ -33,24 +35,25 @@ int main() {
                 case GameState::MAIN_MENU: {
                     menu.Update(dt);
                     if (menu.ShouldTransition()) {
-                        state = menu.GetNextState();
+                        GameState next = menu.GetNextState();
                         menu.ResetTransition();
+                        state = next;
+                        if (state == GameState::SETTINGS)
+                            settings.Open();
                     }
                     menu.Draw();
                     break;
                 }
 
                 case GameState::SETTINGS: {
-                    BeginDrawing();
-                        ClearBackground({ 8, 8, 10, 255 });
-                        const char* lbl = "SETTINGS";
-                        DrawText(lbl, W/2 - MeasureText(lbl, 40)/2, H/2 - 25, 40,
-                                 { 180, 165, 130, 255 });
-                        DrawText("Press ESC to return",
-                                 W/2 - MeasureText("Press ESC to return", 18)/2,
-                                 H/2 + 35, 18, { 100, 90, 74, 200 });
-                    EndDrawing();
-                    if (IsKeyPressed(KEY_ESCAPE)) { state = GameState::MAIN_MENU; menu.SuppressEscOnce(); }
+                    settings.Update(dt);
+                    settings.Draw();
+                    if (settings.ShouldClose()) {
+                        settings.ResetClose();
+                        ConfigIO::Save("data/config.ini", config);
+                        state = GameState::MAIN_MENU;
+                        menu.SuppressEscOnce();
+                    }
                     break;
                 }
 
