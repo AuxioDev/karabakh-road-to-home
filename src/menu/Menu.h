@@ -26,6 +26,8 @@ public:
     GameState GetNextState()     const { return nextState; }
     bool      ShouldTransition() const { return shouldTransition; }
     void      ResetTransition()        { shouldTransition = false; }
+    bool      ShouldQuit()       const { return shouldQuit; }
+    void      SuppressEscOnce()        { escSuppressed = true; }
 
 private:
     void BuildButtons();
@@ -34,6 +36,13 @@ private:
     void DrawTitle();
     void DrawButtons();
     void DrawVersionTag();
+    void DrawQuitDialog();
+
+    struct DialogButton {
+        Rectangle bounds;
+        bool      hovered;
+        float     hoverAlpha;
+    };
 
     int   screenW, screenH;
     float elapsed;
@@ -41,6 +50,7 @@ private:
     std::vector<MenuButton> buttons;
     GameState nextState;
     bool      shouldTransition;
+    bool      shouldQuit;
 
     float titleAlpha;
 
@@ -49,4 +59,9 @@ private:
     int             shaderTimeLoc;
     int             shaderGrainLoc;
     bool            shaderLoaded;
+
+    bool        quitDialogVisible;
+    float       dialogAlpha;
+    DialogButton dlgYes, dlgNo;
+    bool        escSuppressed;
 };

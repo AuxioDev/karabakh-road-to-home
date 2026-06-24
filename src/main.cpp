@@ -12,6 +12,7 @@ int main() {
     SetWindowSize(W, H);
     ToggleFullscreen();
 
+    SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
     {
@@ -44,7 +45,7 @@ int main() {
                                  W/2 - MeasureText("Press ESC to return", 18)/2,
                                  H/2 + 35, 18, { 100, 90, 74, 200 });
                     EndDrawing();
-                    if (IsKeyPressed(KEY_ESCAPE)) state = GameState::MAIN_MENU;
+                    if (IsKeyPressed(KEY_ESCAPE)) { state = GameState::MAIN_MENU; menu.SuppressEscOnce(); }
                     break;
                 }
 
@@ -58,7 +59,7 @@ int main() {
                                  W/2 - MeasureText("Press ESC to return", 18)/2,
                                  H/2 + 35, 18, { 100, 90, 74, 200 });
                     EndDrawing();
-                    if (IsKeyPressed(KEY_ESCAPE)) state = GameState::MAIN_MENU;
+                    if (IsKeyPressed(KEY_ESCAPE)) { state = GameState::MAIN_MENU; menu.SuppressEscOnce(); }
                     break;
                 }
 
@@ -72,7 +73,7 @@ int main() {
                                  W/2 - MeasureText("Press ESC to return to menu", 16)/2,
                                  H/2 + 32, 16, { 88, 100, 78, 200 });
                     EndDrawing();
-                    if (IsKeyPressed(KEY_ESCAPE)) state = GameState::MAIN_MENU;
+                    if (IsKeyPressed(KEY_ESCAPE)) { state = GameState::MAIN_MENU; menu.SuppressEscOnce(); }
                     break;
                 }
 

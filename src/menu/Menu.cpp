@@ -26,10 +26,21 @@ static Color LerpColor(Color a, Color b, float t) {
 Menu::Menu(int w, int h)
     : screenW(w), screenH(h), elapsed(0.0f),
       nextState(GameState::MAIN_MENU), shouldTransition(false),
-      titleAlpha(0.0f), shaderLoaded(false),
-      shaderTimeLoc(-1), shaderGrainLoc(-1)
+      shouldQuit(false), titleAlpha(0.0f), shaderLoaded(false),
+      shaderTimeLoc(-1), shaderGrainLoc(-1),
+      quitDialogVisible(false), dialogAlpha(0.0f), escSuppressed(false)
 {
     BuildButtons();
+
+    float dw = 440.0f, dh = 230.0f;
+    float dx = (w - dw) / 2.0f;
+    float dy = (h - dh) / 2.0f;
+    float bw = 140.0f, bh = 46.0f, gap = 28.0f;
+    float bx = dx + (dw - bw * 2 - gap) / 2.0f;
+    float by = dy + dh - bh - 34.0f;
+    dlgYes = { { bx,            by, bw, bh }, false, 0.0f };
+    dlgNo  = { { bx + bw + gap, by, bw, bh }, false, 0.0f };
+
     renderTarget = LoadRenderTexture(w, h);
 
     if (FileExists("data/shaders/postprocess.fs")) {
@@ -80,6 +91,36 @@ void Menu::Update(float dt) {
     elapsed    += dt;
     titleAlpha  = Clamp(titleAlpha + dt * 0.55f, 0.0f, 1.0f);
 
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        if (escSuppressed) {
+            escSuppressed = false;
+        } else {
+            quitDialogVisible = !quitDialogVisible;
+            if (!quitDialogVisible) dialogAlpha = 0.0f;
+        }
+    }
+
+    if (quitDialogVisible) {
+        dialogAlpha = Clamp(dialogAlpha + dt * 9.0f, 0.0f, 1.0f);
+        Vector2 mouse = GetMousePosition();
+
+        dlgYes.hovered    = CheckCollisionPointRec(mouse, dlgYes.bounds);
+        dlgNo.hovered     = CheckCollisionPointRec(mouse, dlgNo.bounds);
+        dlgYes.hoverAlpha = Lerp(dlgYes.hoverAlpha, dlgYes.hovered ? 1.0f : 0.0f, dt * 12.0f);
+        dlgNo.hoverAlpha  = Lerp(dlgNo.hoverAlpha,  dlgNo.hovered  ? 1.0f : 0.0f, dt * 12.0f);
+
+        if (dlgYes.hovered && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+            shouldQuit = true;
+            nextState  = GameState::QUIT;
+            shouldTransition = true;
+        }
+        if (dlgNo.hovered && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+            quitDialogVisible = false;
+            dialogAlpha       = 0.0f;
+        }
+        return;
+    }
+
     Vector2 mouse = GetMousePosition();
 
     for (auto& btn : buttons) {
@@ -90,8 +131,12 @@ void Menu::Update(float dt) {
         btn.hoverAlpha = Lerp(btn.hoverAlpha, btn.hovered ? 1.0f : 0.0f, dt * 12.0f);
 
         if (btn.hovered && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-            nextState        = btn.targetState;
-            shouldTransition = true;
+            if (btn.targetState == GameState::QUIT) {
+                quitDialogVisible = true;
+            } else {
+                nextState        = btn.targetState;
+                shouldTransition = true;
+            }
         }
     }
 }
@@ -117,6 +162,9 @@ void Menu::Draw() {
     } else {
         DrawTextureRec(renderTarget.texture, src, { 0, 0 }, WHITE);
     }
+
+    if (quitDialogVisible || dialogAlpha > 0.0f)
+        DrawQuitDialog();
 
     EndDrawing();
 }
@@ -209,4 +257,66 @@ void Menu::DrawVersionTag() {
              screenW - MeasureText(tag, sz) - 10,
              screenH - sz - 8,
              sz, { 60, 55, 45, 160 });
+}
+
+void Menu::DrawQuitDialog() {
+    float a = dialogAlpha;
+
+    // Dim overlay
+    DrawRectangle(0, 0, screenW, screenH,
+                  { 0, 0, 0, (unsigned char)(175 * a) });
+
+    float dw = 440.0f, dh = 230.0f;
+    float dx = (screenW - dw) / 2.0f;
+    float dy = (screenH - dh) / 2.0f;
+
+    // Box background
+    DrawRectangleRec({ dx, dy, dw, dh },
+                     { 10, 8, 6, (unsigned char)(248 * a) });
+
+    // Top gold bar
+    DrawRectangle((int)dx, (int)dy, (int)dw, 3,
+                  WithAlpha(C_ACCENT, a));
+
+    // Border
+    DrawRectangleLinesEx({ dx, dy, dw, dh }, 1.0f,
+                         WithAlpha(C_ACCENT, a * 0.55f));
+
+    // Title
+    const char* title = "QUIT GAME?";
+    int tfs = 38;
+    DrawText(title,
+             (int)(dx + (dw - MeasureText(title, tfs)) / 2.0f),
+             (int)(dy + 30),
+             tfs, WithAlpha(C_TITLE, a));
+
+    // Subtitle
+    const char* sub = "Are you sure you want to quit?";
+    int sfs = 16;
+    DrawText(sub,
+             (int)(dx + (dw - MeasureText(sub, sfs)) / 2.0f),
+             (int)(dy + 30 + tfs + 14),
+             sfs, WithAlpha(C_SUBTITLE, a));
+
+    // Dialog buttons
+    auto drawBtn = [&](const DialogButton& btn, const char* label) {
+        if (btn.hoverAlpha > 0.01f)
+            DrawRectangleRec(btn.bounds,
+                             { C_ACCENT.r, C_ACCENT.g, C_ACCENT.b,
+                               (unsigned char)(38 * btn.hoverAlpha * a) });
+
+        DrawRectangleLinesEx(btn.bounds, 1.0f,
+                             WithAlpha(C_ACCENT, a * (0.45f + 0.55f * btn.hoverAlpha)));
+
+        int fs = 22;
+        Color col = LerpColor(WithAlpha(C_BTN_NORM, a),
+                              WithAlpha(C_BTN_HOV,  a), btn.hoverAlpha);
+        DrawText(label,
+                 (int)(btn.bounds.x + (btn.bounds.width  - MeasureText(label, fs)) / 2.0f),
+                 (int)(btn.bounds.y + (btn.bounds.height - fs) / 2.0f),
+                 fs, col);
+    };
+
+    drawBtn(dlgYes, "YES");
+    drawBtn(dlgNo,  "NO");
 }
