@@ -54,6 +54,9 @@ private:
 
     float titleAlpha;
 
+    Texture2D       bgTexture;
+    bool            bgLoaded;
+
     RenderTexture2D renderTarget;
     Shader          postShader;
     int             shaderTimeLoc;

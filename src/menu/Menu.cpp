@@ -26,10 +26,15 @@ static Color LerpColor(Color a, Color b, float t) {
 Menu::Menu(int w, int h)
     : screenW(w), screenH(h), elapsed(0.0f),
       nextState(GameState::MAIN_MENU), shouldTransition(false),
-      shouldQuit(false), titleAlpha(0.0f), shaderLoaded(false),
-      shaderTimeLoc(-1), shaderGrainLoc(-1),
+      shouldQuit(false), titleAlpha(0.0f), bgLoaded(false),
+      shaderLoaded(false), shaderTimeLoc(-1), shaderGrainLoc(-1),
       quitDialogVisible(false), dialogAlpha(0.0f), escSuppressed(false)
 {
+    if (FileExists("data/textures/menu_bg.png")) {
+        bgTexture = LoadTexture("data/textures/menu_bg.png");
+        bgLoaded  = IsTextureValid(bgTexture);
+    }
+
     BuildButtons();
 
     float dw = 440.0f, dh = 230.0f;
@@ -54,6 +59,7 @@ Menu::Menu(int w, int h)
 }
 
 Menu::~Menu() {
+    if (bgLoaded)     UnloadTexture(bgTexture);
     if (shaderLoaded) UnloadShader(postShader);
     UnloadRenderTexture(renderTarget);
 }
@@ -177,7 +183,27 @@ void Menu::DrawScene() {
 }
 
 void Menu::DrawBackground() {
-    DrawRectangleGradientV(0, 0, screenW, screenH, C_BG_TOP, C_BG_BOT);
+    if (bgLoaded) {
+        // Scale image to fill screen while preserving aspect ratio (cover fit)
+        float scaleX = (float)screenW / bgTexture.width;
+        float scaleY = (float)screenH / bgTexture.height;
+        float scale  = (scaleX > scaleY) ? scaleX : scaleY;
+
+        float dw = bgTexture.width  * scale;
+        float dh = bgTexture.height * scale;
+        float ox = (screenW - dw) * 0.5f;
+        float oy = (screenH - dh) * 0.5f;
+
+        DrawTexturePro(bgTexture,
+                       { 0, 0, (float)bgTexture.width, (float)bgTexture.height },
+                       { ox, oy, dw, dh },
+                       { 0, 0 }, 0.0f, WHITE);
+
+        // Dark overlay so title/buttons remain readable
+        DrawRectangle(0, 0, screenW, screenH, { 0, 0, 0, 150 });
+    } else {
+        DrawRectangleGradientV(0, 0, screenW, screenH, C_BG_TOP, C_BG_BOT);
+    }
 
     // Subtle warm horizon glow
     int hy = (int)(screenH * 0.60f);
