@@ -1,13 +1,18 @@
 #include "menu/Menu.h"
 #include "raymath.h"
 
-static const Color C_BG_TOP   = {  5,  5,  9, 255 };
-static const Color C_BG_BOT   = { 18, 12,  8, 255 };
-static const Color C_TITLE    = { 228, 208, 162, 255 };
-static const Color C_SUBTITLE = { 138, 118,  82, 255 };
-static const Color C_BTN_NORM = { 152, 142, 122, 220 };
-static const Color C_BTN_HOV  = { 235, 215, 165, 255 };
-static const Color C_ACCENT   = { 188, 138,  50, 255 };
+static const Color C_BG_TOP    = {  5,  5,  9, 255 };
+static const Color C_BG_BOT    = { 18, 12,  8, 255 };
+static const Color C_TITLE     = { 228, 208, 162, 255 };
+static const Color C_SUBTITLE  = { 138, 118,  82, 255 };
+static const Color C_ACCENT    = { 188, 138,  50, 255 };
+
+// Button palette — gritty military tactical
+static const Color C_BTN_BG    = {  16,  18,  14, 215 };  // dark charcoal iron plate
+static const Color C_BTN_BORD  = {  50,  54,  42, 190 };  // dim olive-drab edge
+static const Color C_BTN_NORM  = { 132, 136, 116, 230 };  // faded military stencil
+static const Color C_BTN_HOV   = { 205, 196, 178, 255 };  // worn dirty white
+static const Color C_RED       = { 148,  14,  14, 255 };  // blood-red hover accent
 
 static Color WithAlpha(Color c, float a) {
     c.a = (unsigned char)(c.a * Clamp(a, 0.0f, 1.0f));
@@ -252,27 +257,68 @@ void Menu::DrawTitle() {
 }
 
 void Menu::DrawButtons() {
-    for (const auto& btn : buttons) {
+    // Scratch line patterns per button slot (x1,y1,x2,y2 normalized 0..1)
+    static const float kScratch[4][4][4] = {
+        { {0.08f,0.25f,0.55f,0.45f},{0.30f,0.65f,0.75f,0.30f},{0.62f,0.10f,0.88f,0.78f},{0.15f,0.82f,0.48f,0.55f} },
+        { {0.12f,0.40f,0.50f,0.18f},{0.48f,0.15f,0.72f,0.62f},{0.78f,0.48f,0.96f,0.12f},{0.02f,0.72f,0.38f,0.42f} },
+        { {0.05f,0.30f,0.42f,0.72f},{0.55f,0.18f,0.90f,0.52f},{0.35f,0.62f,0.68f,0.88f},{0.72f,0.05f,0.92f,0.58f} },
+        { {0.20f,0.55f,0.62f,0.22f},{0.42f,0.08f,0.64f,0.78f},{0.74f,0.38f,0.94f,0.48f},{0.08f,0.48f,0.30f,0.82f} },
+    };
+
+    for (int i = 0; i < (int)buttons.size(); i++) {
+        const auto& btn = buttons[i];
         if (btn.fadeAlpha < 0.01f) continue;
 
         float fa = btn.fadeAlpha;
         float ha = btn.hoverAlpha;
+        Rectangle r = btn.bounds;
 
-        // Left accent bar on hover
-        if (ha > 0.01f) {
-            int bx = (int)(btn.bounds.x - 12);
-            int by = (int)(btn.bounds.y + btn.bounds.height * 0.18f);
-            int bh = (int)(btn.bounds.height * 0.64f);
-            DrawRectangle(bx, by, 2, bh, WithAlpha(C_ACCENT, ha * fa));
+        // — Dark iron background plate —
+        DrawRectangleRec(r, WithAlpha(C_BTN_BG, fa));
+
+        // — Subtle blood-red hover fill —
+        if (ha > 0.01f)
+            DrawRectangleRec(r, { C_RED.r, C_RED.g, C_RED.b, (unsigned char)(24 * ha * fa) });
+
+        // — Wear / scratch marks —
+        int idx = i % 4;
+        Color sc = { 80, 84, 66, (unsigned char)(20 * fa) };
+        for (int s = 0; s < 4; s++) {
+            DrawLine(
+                (int)(r.x + kScratch[idx][s][0] * r.width),
+                (int)(r.y + kScratch[idx][s][1] * r.height),
+                (int)(r.x + kScratch[idx][s][2] * r.width),
+                (int)(r.y + kScratch[idx][s][3] * r.height),
+                sc);
         }
 
-        Color col = LerpColor(WithAlpha(C_BTN_NORM, fa),
-                              WithAlpha(C_BTN_HOV,  fa), ha);
+        // — Top highlight seam (faint lighter edge) —
+        DrawLine((int)r.x, (int)r.y,
+                 (int)(r.x + r.width), (int)r.y,
+                 { 80, 84, 70, (unsigned char)(60 * fa) });
 
-        int fs = 26;
-        int tx = (int)btn.bounds.x;
-        int ty = (int)(btn.bounds.y + (btn.bounds.height - fs) * 0.5f);
-        DrawText(btn.label.c_str(), tx, ty, fs, col);
+        // — Border: olive-drab → red tint on hover —
+        Color borderCol = LerpColor(WithAlpha(C_BTN_BORD, fa),
+                                    { C_RED.r, C_RED.g, C_RED.b, (unsigned char)(180 * fa) },
+                                    ha * 0.55f);
+        DrawRectangleLinesEx(r, 1.0f, borderCol);
+
+        // — Blood-red left accent bar (slides in on hover) —
+        float barH = r.height * 0.62f;
+        float barY = r.y + (r.height - barH) * 0.5f;
+        DrawRectangle((int)(r.x - 4), (int)barY, 3, (int)barH,
+                      { C_RED.r, C_RED.g, C_RED.b, (unsigned char)(255 * ha * fa) });
+
+        // — Text —
+        int fs = 22;
+        int tx = (int)(r.x + 16);
+        int ty = (int)(r.y + (r.height - fs) * 0.5f);
+        Color textCol = LerpColor(WithAlpha(C_BTN_NORM, fa),
+                                  WithAlpha(C_BTN_HOV,  fa), ha);
+        // drop shadow
+        DrawText(btn.label.c_str(), tx + 1, ty + 1, fs,
+                 { 0, 0, 0, (unsigned char)(100 * fa) });
+        DrawText(btn.label.c_str(), tx, ty, fs, textCol);
     }
 }
 
