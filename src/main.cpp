@@ -4,6 +4,7 @@
 #include "core/ConfigIO.h"
 #include "menu/Menu.h"
 #include "screens/SettingsScreen.h"
+#include "screens/CreditsScreen.h"
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
@@ -26,6 +27,7 @@ int main() {
         GameState      state    = GameState::MAIN_MENU;
         Menu           menu(W, H, &config);
         SettingsScreen settings(W, H, &config);
+        CreditsScreen  credits(W, H);
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
             float dt = GetFrameTime();
@@ -40,6 +42,8 @@ int main() {
                         state = next;
                         if (state == GameState::SETTINGS)
                             settings.Open();
+                        else if (state == GameState::CREDITS)
+                            credits.Open();
                     }
                     menu.Draw();
                     break;
@@ -58,16 +62,13 @@ int main() {
                 }
 
                 case GameState::CREDITS: {
-                    BeginDrawing();
-                        ClearBackground({ 8, 8, 10, 255 });
-                        const char* lbl2 = "CREDITS";
-                        DrawText(lbl2, W/2 - MeasureText(lbl2, 40)/2, H/2 - 25, 40,
-                                 { 180, 165, 130, 255 });
-                        DrawText("Press ESC to return",
-                                 W/2 - MeasureText("Press ESC to return", 18)/2,
-                                 H/2 + 35, 18, { 100, 90, 74, 200 });
-                    EndDrawing();
-                    if (IsKeyPressed(KEY_ESCAPE)) { state = GameState::MAIN_MENU; menu.SuppressEscOnce(); }
+                    credits.Update(dt);
+                    credits.Draw();
+                    if (credits.ShouldClose()) {
+                        credits.ResetClose();
+                        state = GameState::MAIN_MENU;
+                        menu.SuppressEscOnce();
+                    }
                     break;
                 }
 
