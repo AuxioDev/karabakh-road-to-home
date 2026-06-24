@@ -1,0 +1,24 @@
+# Build output
+build/
+out/
+bin/
+
+# Visual Studio IDE files
+.vs/
+
+# Compiled objects and debug info
+*.exe
+*.pdb
+*.obj
+*.lib
+*.dll
+*.ilk
+*.exp
+
+# CMake user-local files
+CMakeSettings.json
+CMakeUserPresets.json
+
+# OS junk
+Thumbs.db
+.DS_Store

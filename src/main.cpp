@@ -1,0 +1,81 @@
+#include "raylib.h"
+#include "core/GameState.h"
+#include "menu/Menu.h"
+
+int main() {
+    const int W = 1280, H = 720;
+
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    InitWindow(W, H, "Karabakh: The Road Home");
+    SetTargetFPS(60);
+
+    {
+        // Block scope ensures Menu destructor fires before CloseWindow()
+        GameState state = GameState::MAIN_MENU;
+        Menu menu(W, H);
+
+        while (!WindowShouldClose() && state != GameState::QUIT) {
+            float dt = GetFrameTime();
+
+            switch (state) {
+
+                case GameState::MAIN_MENU: {
+                    menu.Update(dt);
+                    if (menu.ShouldTransition()) {
+                        state = menu.GetNextState();
+                        menu.ResetTransition();
+                    }
+                    menu.Draw();
+                    break;
+                }
+
+                case GameState::SETTINGS: {
+                    BeginDrawing();
+                        ClearBackground({ 8, 8, 10, 255 });
+                        const char* lbl = "SETTINGS";
+                        DrawText(lbl, W/2 - MeasureText(lbl, 40)/2, H/2 - 25, 40,
+                                 { 180, 165, 130, 255 });
+                        DrawText("Press ESC to return",
+                                 W/2 - MeasureText("Press ESC to return", 18)/2,
+                                 H/2 + 35, 18, { 100, 90, 74, 200 });
+                    EndDrawing();
+                    if (IsKeyPressed(KEY_ESCAPE)) state = GameState::MAIN_MENU;
+                    break;
+                }
+
+                case GameState::CREDITS: {
+                    BeginDrawing();
+                        ClearBackground({ 8, 8, 10, 255 });
+                        const char* lbl2 = "CREDITS";
+                        DrawText(lbl2, W/2 - MeasureText(lbl2, 40)/2, H/2 - 25, 40,
+                                 { 180, 165, 130, 255 });
+                        DrawText("Press ESC to return",
+                                 W/2 - MeasureText("Press ESC to return", 18)/2,
+                                 H/2 + 35, 18, { 100, 90, 74, 200 });
+                    EndDrawing();
+                    if (IsKeyPressed(KEY_ESCAPE)) state = GameState::MAIN_MENU;
+                    break;
+                }
+
+                case GameState::PLAYING: {
+                    BeginDrawing();
+                        ClearBackground({ 5, 8, 5, 255 });
+                        const char* msg = "GAMEPLAY  -  COMING SOON";
+                        DrawText(msg, W/2 - MeasureText(msg, 28)/2, H/2 - 14, 28,
+                                 { 155, 178, 138, 255 });
+                        DrawText("Press ESC to return to menu",
+                                 W/2 - MeasureText("Press ESC to return to menu", 16)/2,
+                                 H/2 + 32, 16, { 88, 100, 78, 200 });
+                    EndDrawing();
+                    if (IsKeyPressed(KEY_ESCAPE)) state = GameState::MAIN_MENU;
+                    break;
+                }
+
+                default: break;
+            }
+        }
+    }
+
+    CloseWindow();
+    return 0;
+}
