@@ -1,0 +1,134 @@
+#include "game/Enemy.h"
+#include "raymath.h"
+#include <cmath>
+
+void Enemy::Init(Vector3 pos, float startYaw, std::vector<Vector3> wps) {
+    position         = pos;
+    yaw              = startYaw;
+    hp               = 100.f;
+    state            = EnemyState::PATROL;
+    alertTimer       = 0.f;
+    attackCooldown   = 0.f;
+    firedThisFrame   = false;
+    waypoints        = wps;
+    wpIdx            = 0;
+}
+
+BoundingBox Enemy::GetBounds() const {
+    return {
+        { position.x - 0.4f, position.y,        position.z - 0.4f },
+        { position.x + 0.4f, position.y + 1.85f, position.z + 0.4f }
+    };
+}
+
+bool Enemy::HasLOS(Vector3 playerPos,
+                   const std::vector<BoundingBox>& colliders) const {
+    Vector3 eye = { position.x, position.y + 1.5f, position.z };
+    Vector3 dir = Vector3Subtract(playerPos, eye);
+    float   d   = Vector3Length(dir);
+    if (d < 0.001f) return true;
+    dir = Vector3Scale(dir, 1.f / d);
+
+    Ray ray = { eye, dir };
+    for (const auto& box : colliders) {
+        auto hit = GetRayCollisionBox(ray, box);
+        if (hit.hit && hit.distance < d - 0.3f)
+            return false;
+    }
+    return true;
+}
+
+void Enemy::FaceToward(Vector3 target, float dt) {
+    float dx = target.x - position.x;
+    float dz = target.z - position.z;
+    float targetYaw = RAD2DEG * atan2f(dx, dz);
+    float diff = targetYaw - yaw;
+    while (diff >  180.f) diff -= 360.f;
+    while (diff < -180.f) diff += 360.f;
+    yaw += diff * Clamp(dt * 6.f, 0.f, 1.f);
+}
+
+void Enemy::Update(float dt, Vector3 playerPos,
+                   const std::vector<BoundingBox>& levelColliders) {
+    if (state == EnemyState::DEAD) return;
+    firedThisFrame  = false;
+    attackCooldown  = fmaxf(0.f, attackCooldown - dt);
+
+    float dist   = Vector3Distance(position, playerPos);
+    bool  canSee = (dist < detectionRange) && HasLOS(playerPos, levelColliders);
+
+    switch (state) {
+        case EnemyState::PATROL: {
+            if (canSee) { state = EnemyState::ALERT; alertTimer = 0.4f; break; }
+            if (waypoints.empty()) break;
+
+            Vector3 wp  = waypoints[wpIdx];
+            wp.y        = position.y;
+            Vector3 dir = Vector3Subtract(wp, position);
+            float   len = Vector3Length(dir);
+            if (len < 0.4f) {
+                wpIdx = (wpIdx + 1) % (int)waypoints.size();
+            } else {
+                position = Vector3Add(position,
+                                      Vector3Scale(Vector3Scale(dir, 1.f/len),
+                                                   moveSpeed * dt));
+                FaceToward(wp, dt);
+            }
+            break;
+        }
+
+        case EnemyState::ALERT: {
+            FaceToward(playerPos, dt);
+            alertTimer -= dt;
+            if (!canSee)          { state = EnemyState::PATROL; break; }
+            if (alertTimer <= 0.f) state = EnemyState::ATTACK;
+            break;
+        }
+
+        case EnemyState::ATTACK: {
+            FaceToward(playerPos, dt);
+            if (!canSee || dist > attackRange) {
+                state      = EnemyState::ALERT;
+                alertTimer = 1.5f;
+                break;
+            }
+            if (attackCooldown <= 0.f) {
+                attackCooldown = 1.4f;
+                firedThisFrame = true;
+            }
+            break;
+        }
+
+        case EnemyState::DEAD: break;
+    }
+}
+
+void Enemy::Draw() const {
+    if (state == EnemyState::DEAD) {
+        DrawCylinder({ position.x, position.y + 0.15f, position.z },
+                     0.35f, 0.35f, 0.35f, 8, { 44, 50, 34, 200 });
+        return;
+    }
+
+    Color bodyCol = (state == EnemyState::ATTACK) ? Color{ 148,  36,  18, 255 }
+                  : (state == EnemyState::ALERT)  ? Color{ 148, 110,  18, 255 }
+                  :                                  Color{  52,  66,  42, 255 };
+
+    // Body
+    DrawCylinder({ position.x, position.y, position.z },
+                 0.32f, 0.28f, 1.55f, 8, bodyCol);
+    // Head
+    DrawSphere({ position.x, position.y + 1.75f, position.z },
+               0.20f, { 160, 136, 100, 255 });
+    // Facing indicator
+    float   yr  = DEG2RAD * yaw;
+    Vector3 fwd = { sinf(yr) * 0.9f, 0.f, cosf(yr) * 0.9f };
+    DrawLine3D({ position.x, position.y + 1.5f, position.z },
+               Vector3Add({ position.x, position.y + 1.5f, position.z }, fwd),
+               { 220, 60, 10, 180 });
+}
+
+void Enemy::TakeDamage(float dmg) {
+    hp = fmaxf(0.f, hp - dmg);
+    if (hp <= 0.f) state = EnemyState::DEAD;
+}

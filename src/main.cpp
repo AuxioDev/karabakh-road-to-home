@@ -5,6 +5,7 @@
 #include "menu/Menu.h"
 #include "screens/SettingsScreen.h"
 #include "screens/CreditsScreen.h"
+#include "game/Game.h"
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
@@ -28,6 +29,7 @@ int main() {
         Menu           menu(W, H, &config);
         SettingsScreen settings(W, H, &config);
         CreditsScreen  credits(W, H);
+        Game           game(W, H, &config);
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
             float dt = GetFrameTime();
@@ -44,6 +46,8 @@ int main() {
                             settings.Open();
                         else if (state == GameState::CREDITS)
                             credits.Open();
+                        else if (state == GameState::PLAYING)
+                            game.Open();
                     }
                     menu.Draw();
                     break;
@@ -73,16 +77,13 @@ int main() {
                 }
 
                 case GameState::PLAYING: {
-                    BeginDrawing();
-                        ClearBackground({ 5, 8, 5, 255 });
-                        const char* msg = "GAMEPLAY  -  COMING SOON";
-                        DrawText(msg, W/2 - MeasureText(msg, 28)/2, H/2 - 14, 28,
-                                 { 155, 178, 138, 255 });
-                        DrawText("Press ESC to return to menu",
-                                 W/2 - MeasureText("Press ESC to return to menu", 16)/2,
-                                 H/2 + 32, 16, { 88, 100, 78, 200 });
-                    EndDrawing();
-                    if (IsKeyPressed(KEY_ESCAPE)) { state = GameState::MAIN_MENU; menu.SuppressEscOnce(); }
+                    game.Update(dt);
+                    game.Draw();
+                    if (game.ShouldReturnToMenu()) {
+                        game.ResetReturn();
+                        state = GameState::MAIN_MENU;
+                        menu.SuppressEscOnce();
+                    }
                     break;
                 }
 
