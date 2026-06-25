@@ -14,6 +14,13 @@ static Color Wa(Color c, float a) {
     c.a = (unsigned char)(c.a * Clamp(a, 0.f, 1.f));
     return c;
 }
+static void DText(Font f, bool fl, const char* t, float x, float y, float fs, float sp, Color c) {
+    if (fl) DrawTextEx(f, t, {x, y}, fs, sp, c);
+    else    DrawText(t, (int)x, (int)y, (int)fs, c);
+}
+static float MText(Font f, bool fl, const char* t, float fs, float sp) {
+    return fl ? MeasureTextEx(f, t, fs, sp).x : (float)MeasureText(t, (int)fs);
+}
 
 // ── entry heights ─────────────────────────────────────────────────────────────
 static constexpr float kH_GameTitle = 110.f;  // large title + subtitle
@@ -29,11 +36,20 @@ static constexpr float kH_Divider   =  26.f;
 CreditsScreen::CreditsScreen(int screenW, int screenH)
     : W(screenW), H(screenH)
 {
+    if (FileExists("data/fonts/BebasNeue-Regular.ttf")) {
+        warFont    = LoadFontEx("data/fonts/BebasNeue-Regular.ttf", 128, nullptr, 0);
+        fontLoaded = IsFontValid(warFont);
+        if (fontLoaded) SetTextureFilter(warFont.texture, TEXTURE_FILTER_BILINEAR);
+    }
     contentArea = { 0.f, kHeaderH, (float)W, (float)H - kHeaderH - kFooterH };
     BuildEntries();
     totalH = 0.f;
     for (const auto& e : entries) totalH += EntryHeight(e);
     totalH += contentArea.height;   // extra room so last entry fully scrolls out
+}
+
+CreditsScreen::~CreditsScreen() {
+    if (fontLoaded) UnloadFont(warFont);
 }
 
 void CreditsScreen::Open() {
@@ -133,60 +149,54 @@ void CreditsScreen::DrawEntry(const Entry& e, float sy, float alpha) const {
     switch (e.kind) {
 
         case K::GAME_TITLE: {
-            int fs1 = 72, fs2 = 32;
-            // shadow
-            DrawText(e.text,
-                     cx - MeasureText(e.text, fs1) / 2 + 2, (int)sy + 3,
-                     fs1, Wa({ 0, 0, 0, 255 }, alpha * 0.55f));
-            // main
-            DrawText(e.text,
-                     cx - MeasureText(e.text, fs1) / 2, (int)sy,
-                     fs1, Wa(CR_GOLD, alpha));
+            float fs1 = 80.f, fs2 = 36.f;
+            float hw1 = MText(warFont, fontLoaded, e.text, fs1, 2) * 0.5f;
+            float hw2 = e.sub ? MText(warFont, fontLoaded, e.sub, fs2, 2) * 0.5f : 0.f;
+            DText(warFont, fontLoaded, e.text, cx - hw1 + 2, sy + 3, fs1, 2,
+                  Wa({ 0, 0, 0, 255 }, alpha * 0.55f));
+            DText(warFont, fontLoaded, e.text, cx - hw1, sy, fs1, 2, Wa(CR_GOLD, alpha));
             if (e.sub)
-                DrawText(e.sub,
-                         cx - MeasureText(e.sub, fs2) / 2,
-                         (int)(sy + fs1 + 4),
-                         fs2, Wa(CR_TEXT, alpha * 0.65f));
+                DText(warFont, fontLoaded, e.sub, cx - hw2, sy + fs1 + 4, fs2, 2,
+                      Wa(CR_TEXT, alpha * 0.65f));
             break;
         }
 
         case K::SECTION: {
-            int  fs  = 15;
-            int  tw  = MeasureText(e.text, fs);
-            int  ty  = (int)(sy + (kH_Section - fs) * 0.5f);
-            int  lw  = 100;
-            int  gap = 14;
-            DrawText(e.text, cx - tw / 2, ty, fs, Wa(CR_TEXT_H, alpha));
-            DrawLine(cx - tw/2 - gap - lw, ty + fs/2,
-                     cx - tw/2 - gap,       ty + fs/2,
+            float fs  = 17.f;
+            float tw  = MText(warFont, fontLoaded, e.text, fs, 1);
+            float ty  = sy + (kH_Section - fs) * 0.5f;
+            int   lw  = 100, gap = 14;
+            DText(warFont, fontLoaded, e.text, cx - tw * 0.5f, ty, fs, 1, Wa(CR_TEXT_H, alpha));
+            DrawLine((int)(cx - tw*0.5f - gap - lw), (int)(ty + fs*0.5f),
+                     (int)(cx - tw*0.5f - gap),       (int)(ty + fs*0.5f),
                      Wa(CR_RED, alpha * 0.55f));
-            DrawLine(cx + tw/2 + gap,       ty + fs/2,
-                     cx + tw/2 + gap + lw,  ty + fs/2,
+            DrawLine((int)(cx + tw*0.5f + gap),       (int)(ty + fs*0.5f),
+                     (int)(cx + tw*0.5f + gap + lw),  (int)(ty + fs*0.5f),
                      Wa(CR_RED, alpha * 0.55f));
             break;
         }
 
         case K::ROLE: {
-            int fs = 13;
-            DrawText(e.text,
-                     cx - MeasureText(e.text, fs) / 2, (int)sy,
-                     fs, Wa(CR_TEXT, alpha * 0.65f));
+            float fs = 15.f;
+            DText(warFont, fontLoaded, e.text,
+                  cx - MText(warFont, fontLoaded, e.text, fs, 1) * 0.5f, sy,
+                  fs, 1, Wa(CR_TEXT, alpha * 0.65f));
             break;
         }
 
         case K::NAME: {
-            int fs = 20;
-            DrawText(e.text,
-                     cx - MeasureText(e.text, fs) / 2, (int)sy,
-                     fs, Wa(CR_TEXT_H, alpha));
+            float fs = 22.f;
+            DText(warFont, fontLoaded, e.text,
+                  cx - MText(warFont, fontLoaded, e.text, fs, 1) * 0.5f, sy,
+                  fs, 1, Wa(CR_TEXT_H, alpha));
             break;
         }
 
         case K::NOTE: {
-            int fs = 12;
-            DrawText(e.text,
-                     cx - MeasureText(e.text, fs) / 2, (int)sy,
-                     fs, Wa(CR_HINT, alpha));
+            float fs = 14.f;
+            DText(warFont, fontLoaded, e.text,
+                  cx - MText(warFont, fontLoaded, e.text, fs, 1) * 0.5f, sy,
+                  fs, 1, Wa(CR_HINT, alpha));
             break;
         }
 
@@ -264,11 +274,11 @@ void CreditsScreen::Draw() {
     DrawLine(0, (int)kHeaderH, W, (int)kHeaderH, Wa(CR_BORDER, fa * 0.8f));
 
     const char* hdr = "CREDITS";
-    int hfs = 20;
-    DrawText(hdr,
-             W / 2 - MeasureText(hdr, hfs) / 2,
-             (int)((kHeaderH - hfs) * 0.5f),
-             hfs, Wa(CR_TEXT_H, fa));
+    float hfs = 24.f;
+    DText(warFont, fontLoaded, hdr,
+          W * 0.5f - MText(warFont, fontLoaded, hdr, hfs, 1) * 0.5f,
+          (kHeaderH - hfs) * 0.5f,
+          hfs, 1, Wa(CR_TEXT_H, fa));
 
     // ── footer bar ──
     float footerY = (float)(H) - kFooterH;
@@ -276,11 +286,11 @@ void CreditsScreen::Draw() {
     DrawLine(0, (int)footerY, W, (int)footerY, Wa(CR_BORDER, fa * 0.8f));
 
     const char* hint = "ESC  —  RETURN TO MENU        SCROLL / ARROW KEYS";
-    int hntfs = 11;
-    DrawText(hint,
-             W / 2 - MeasureText(hint, hntfs) / 2,
-             (int)(footerY + (kFooterH - hntfs) * 0.5f),
-             hntfs, Wa(CR_HINT, fa));
+    float hntfs = 13.f;
+    DText(warFont, fontLoaded, hint,
+          W * 0.5f - MText(warFont, fontLoaded, hint, hntfs, 1) * 0.5f,
+          footerY + (kFooterH - hntfs) * 0.5f,
+          hntfs, 1, Wa(CR_HINT, fa));
 
     EndDrawing();
 }

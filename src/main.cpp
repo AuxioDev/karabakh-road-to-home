@@ -8,7 +8,7 @@
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-    InitWindow(1280, 720, "Karabakh: The Road Home");
+    InitWindow(1920, 1080, "Karabakh: The Road Home");
 
     int monitor = GetCurrentMonitor();
     int W = GetMonitorWidth(monitor);

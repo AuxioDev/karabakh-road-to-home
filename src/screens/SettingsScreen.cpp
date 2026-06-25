@@ -26,13 +26,29 @@ static Color Lc(Color a, Color b, float t) {
         (unsigned char)Lerp((float)a.a, (float)b.a, t),
     };
 }
+static void DText(Font f, bool fl, const char* t, float x, float y, float fs, float sp, Color c) {
+    if (fl) DrawTextEx(f, t, {x, y}, fs, sp, c);
+    else    DrawText(t, (int)x, (int)y, (int)fs, c);
+}
+static float MText(Font f, bool fl, const char* t, float fs, float sp) {
+    return fl ? MeasureTextEx(f, t, fs, sp).x : (float)MeasureText(t, (int)fs);
+}
 
 // ── ctor / open ──────────────────────────────────────────────────────────────
 
 SettingsScreen::SettingsScreen(int screenW, int screenH, GameConfig* cfg)
     : W(screenW), H(screenH), config(cfg)
 {
+    if (FileExists("data/fonts/BebasNeue-Regular.ttf")) {
+        warFont    = LoadFontEx("data/fonts/BebasNeue-Regular.ttf", 128, nullptr, 0);
+        fontLoaded = IsFontValid(warFont);
+        if (fontLoaded) SetTextureFilter(warFont.texture, TEXTURE_FILTER_BILINEAR);
+    }
     BuildLayout();
+}
+
+SettingsScreen::~SettingsScreen() {
+    if (fontLoaded) UnloadFont(warFont);
 }
 
 void SettingsScreen::Open() {
@@ -242,11 +258,10 @@ void SettingsScreen::DrawSlider(const Slider& s, float alpha) const {
     float hy = s.track.y + s.track.height * 0.5f;
 
     // label (left column)
-    int lfs = 13;
-    DrawText(s.label,
-             (int)(panel.x + 30.f),
-             (int)(hy - lfs * 0.5f),
-             lfs, Wa(Lc(P_TEXT, P_TEXT_H, s.hoverAlpha), alpha));
+    float lfs = 15.f;
+    DText(warFont, fontLoaded, s.label,
+          panel.x + 30.f, hy - lfs * 0.5f,
+          lfs, 1, Wa(Lc(P_TEXT, P_TEXT_H, s.hoverAlpha), alpha));
 
     // track
     DrawRectangleRec(s.track, Wa(P_TRACK, alpha));
@@ -262,20 +277,18 @@ void SettingsScreen::DrawSlider(const Slider& s, float alpha) const {
                     { P_RED.r, P_RED.g, P_RED.b, (unsigned char)(200 * alpha) });
 
     // value label (right of track)
-    int vfs = 12;
-    DrawText(buf,
-             (int)(s.track.x + s.track.width + 14.f),
-             (int)(hy - vfs * 0.5f),
-             vfs, Wa(P_TEXT_H, alpha));
+    float vfs = 14.f;
+    DText(warFont, fontLoaded, buf,
+          s.track.x + s.track.width + 14.f, hy - vfs * 0.5f,
+          vfs, 1, Wa(P_TEXT_H, alpha));
 }
 
 void SettingsScreen::DrawToggle(const Toggle& t, float alpha) const {
     // label
-    int lfs = 13;
-    DrawText(t.label,
-             (int)(panel.x + 30.f),
-             (int)(t.bounds.y + (t.bounds.height - lfs) * 0.5f),
-             lfs, Wa(Lc(P_TEXT, P_TEXT_H, t.hoverAlpha), alpha));
+    float lfs = 15.f;
+    DText(warFont, fontLoaded, t.label,
+          panel.x + 30.f, t.bounds.y + (t.bounds.height - lfs) * 0.5f,
+          lfs, 1, Wa(Lc(P_TEXT, P_TEXT_H, t.hoverAlpha), alpha));
 
     // pill background: dark when OFF, red-tinted when ON
     Color pillCol = Lc(Wa(P_TRACK, alpha),
@@ -295,11 +308,10 @@ void SettingsScreen::DrawToggle(const Toggle& t, float alpha) const {
 
     // ON / OFF text to the right
     const char* valStr = *t.value ? "ON" : "OFF";
-    int vfs = 11;
-    DrawText(valStr,
-             (int)(t.bounds.x + t.bounds.width + 10.f),
-             (int)(t.bounds.y + (t.bounds.height - vfs) * 0.5f),
-             vfs, Wa(*t.value ? P_TEXT_H : P_TEXT, alpha * 0.8f));
+    float vfs = 13.f;
+    DText(warFont, fontLoaded, valStr,
+          t.bounds.x + t.bounds.width + 10.f, t.bounds.y + (t.bounds.height - vfs) * 0.5f,
+          vfs, 1, Wa(*t.value ? P_TEXT_H : P_TEXT, alpha * 0.8f));
 }
 
 void SettingsScreen::DrawKeyRow(const KeyRow& row, bool rebinding,
@@ -312,14 +324,13 @@ void SettingsScreen::DrawKeyRow(const KeyRow& row, bool rebinding,
                          { P_RED.r, P_RED.g, P_RED.b, (unsigned char)(10 * ha * alpha) });
 
     // action label
-    int lfs = 13;
-    DrawText(row.label,
-             (int)(row.rowBounds.x + 8.f),
-             (int)(row.rowBounds.y + (row.rowBounds.height - lfs) * 0.5f),
-             lfs, Wa(Lc(P_TEXT, P_TEXT_H, ha), alpha));
+    float lfs = 15.f;
+    DText(warFont, fontLoaded, row.label,
+          row.rowBounds.x + 8.f, row.rowBounds.y + (row.rowBounds.height - lfs) * 0.5f,
+          lfs, 1, Wa(Lc(P_TEXT, P_TEXT_H, ha), alpha));
 
     // dotted connector
-    int dotL = (int)(row.rowBounds.x + 8 + MeasureText(row.label, lfs) + 6);
+    int dotL = (int)(row.rowBounds.x + 8 + MText(warFont, fontLoaded, row.label, lfs, 1) + 6);
     int dotR = (int)(row.keyBox.x - 8);
     int dotY = (int)(row.rowBounds.y + row.rowBounds.height * 0.5f);
     for (int x = dotL; x < dotR; x += 5)
@@ -336,16 +347,16 @@ void SettingsScreen::DrawKeyRow(const KeyRow& row, bool rebinding,
     DrawRectangleLinesEx(row.keyBox, 1.f, boxBorder);
 
     // key name inside box
-    int kfs = 12;
+    float kfs = 14.f;
     std::string keyStr = rebinding ? "PRESS KEY" : ConfigIO::KeyName(*row.key);
     const char* keyLabel = keyStr.c_str();
     Color keyCol = rebinding
         ? Wa(blinkOn ? P_TEXT_H : P_TEXT, alpha)
         : Wa(Lc(P_TEXT, P_TEXT_H, ha), alpha);
-    DrawText(keyLabel,
-             (int)(row.keyBox.x + (row.keyBox.width - MeasureText(keyLabel, kfs)) * 0.5f),
-             (int)(row.keyBox.y + (row.keyBox.height - kfs) * 0.5f),
-             kfs, keyCol);
+    DText(warFont, fontLoaded, keyLabel,
+          row.keyBox.x + (row.keyBox.width - MText(warFont, fontLoaded, keyLabel, kfs, 1)) * 0.5f,
+          row.keyBox.y + (row.keyBox.height - kfs) * 0.5f,
+          kfs, 1, keyCol);
 }
 
 // ── draw ─────────────────────────────────────────────────────────────────────
@@ -357,17 +368,17 @@ void SettingsScreen::DrawControlsTab(float fa) {
     float halfW = (panel.width - 40.f) * 0.5f;
     float col1X = panel.x + 18.f;
     float col2X = col1X + halfW + 4.f;
-    int   hfs   = 11;
+    float hfs   = 13.f;
     Color hcol  = Wa(P_HINT, fa);
 
-    DrawText("ACTION", (int)(col1X + 8), (int)(contentY + 7), hfs, hcol);
-    DrawText("KEY",
-             (int)(col1X + halfW - 108 + (108 - MeasureText("KEY", hfs)) * 0.5f),
-             (int)(contentY + 7), hfs, hcol);
-    DrawText("ACTION", (int)(col2X + 8), (int)(contentY + 7), hfs, hcol);
-    DrawText("KEY",
-             (int)(col2X + halfW - 108 + (108 - MeasureText("KEY", hfs)) * 0.5f),
-             (int)(contentY + 7), hfs, hcol);
+    DText(warFont, fontLoaded, "ACTION", col1X + 8, contentY + 7, hfs, 1, hcol);
+    DText(warFont, fontLoaded, "KEY",
+          col1X + halfW - 108 + (108 - MText(warFont, fontLoaded, "KEY", hfs, 1)) * 0.5f,
+          contentY + 7, hfs, 1, hcol);
+    DText(warFont, fontLoaded, "ACTION", col2X + 8, contentY + 7, hfs, 1, hcol);
+    DText(warFont, fontLoaded, "KEY",
+          col2X + halfW - 108 + (108 - MText(warFont, fontLoaded, "KEY", hfs, 1)) * 0.5f,
+          contentY + 7, hfs, 1, hcol);
 
     // key rows
     for (int i = 0; i < (int)keyRows.size(); i++)
@@ -384,14 +395,12 @@ void SettingsScreen::DrawControlsTab(float fa) {
 }
 
 void SettingsScreen::DrawAudioTab(float fa) const {
-    DrawText("AUDIO LEVELS",
-             (int)(panel.x + 30), (int)(contentY + 30), 11, Wa(P_HINT, fa));
+    DText(warFont, fontLoaded, "AUDIO LEVELS", panel.x + 30, contentY + 30, 13.f, 1, Wa(P_HINT, fa));
     for (const auto& s : audioSliders) DrawSlider(s, fa);
 }
 
 void SettingsScreen::DrawVideoTab(float fa) const {
-    DrawText("DISPLAY SETTINGS",
-             (int)(panel.x + 30), (int)(contentY + 30), 11, Wa(P_HINT, fa));
+    DText(warFont, fontLoaded, "DISPLAY SETTINGS", panel.x + 30, contentY + 30, 13.f, 1, Wa(P_HINT, fa));
     for (const auto& s : videoSliders) DrawSlider(s, fa);
 }
 
@@ -429,13 +438,13 @@ void SettingsScreen::Draw() {
                      (int)(t.bounds.x + tw), (int)(t.bounds.y + t.bounds.height),
                      Wa(P_BORDER, fa * 0.5f));
 
-        int tfs = 14;
+        float tfs = 16.f;
         Color tc = active ? Wa(P_TEXT_H, fa)
                           : Lc(Wa(P_TEXT, fa * 0.65f), Wa(P_TEXT_H, fa), t.hoverAlpha);
-        DrawText(t.label,
-                 (int)(t.bounds.x + (tw - MeasureText(t.label, tfs)) * 0.5f),
-                 (int)(t.bounds.y + (t.bounds.height - tfs) * 0.5f),
-                 tfs, tc);
+        DText(warFont, fontLoaded, t.label,
+              t.bounds.x + (tw - MText(warFont, fontLoaded, t.label, tfs, 1)) * 0.5f,
+              t.bounds.y + (t.bounds.height - tfs) * 0.5f,
+              tfs, 1, tc);
     }
 
     // tab / content separator
@@ -465,20 +474,20 @@ void SettingsScreen::Draw() {
                          Lc(Wa(P_BORDER, fa), Wa(P_RED, fa), backHoverAlpha * 0.5f));
 
     const char* backLbl = "< BACK";
-    int bfs = 14;
-    DrawText(backLbl,
-             (int)(backBtn.x + (backBtn.width - MeasureText(backLbl, bfs)) * 0.5f),
-             (int)(backBtn.y + (backBtn.height - bfs) * 0.5f),
-             bfs, Wa(Lc(P_TEXT, P_TEXT_H, backHoverAlpha), fa));
+    float bfs = 16.f;
+    DText(warFont, fontLoaded, backLbl,
+          backBtn.x + (backBtn.width - MText(warFont, fontLoaded, backLbl, bfs, 1)) * 0.5f,
+          backBtn.y + (backBtn.height - bfs) * 0.5f,
+          bfs, 1, Wa(Lc(P_TEXT, P_TEXT_H, backHoverAlpha), fa));
 
     // rebind hint (shown when rebind mode is active)
     if (rebindIdx >= 0) {
         const char* hint = "Press any key to bind  |  ESC to cancel";
-        int hfs = 11;
-        DrawText(hint,
-                 (int)(panel.x + panel.width - MeasureText(hint, hfs) - 18),
-                 (int)(backBtn.y + (backBtn.height - hfs) * 0.5f),
-                 hfs, Wa(P_HINT, fa));
+        float hfs = 13.f;
+        DText(warFont, fontLoaded, hint,
+              panel.x + panel.width - MText(warFont, fontLoaded, hint, hfs, 1) - 18,
+              backBtn.y + (backBtn.height - hfs) * 0.5f,
+              hfs, 1, Wa(P_HINT, fa));
     }
 
     EndDrawing();

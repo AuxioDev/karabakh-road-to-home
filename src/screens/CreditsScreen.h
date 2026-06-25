@@ -5,6 +5,7 @@
 class CreditsScreen {
 public:
     CreditsScreen(int screenW, int screenH);
+    ~CreditsScreen();
 
     void Update(float dt);
     void Draw();
@@ -24,6 +25,9 @@ private:
     void  BuildEntries();
     float EntryHeight(const Entry& e) const;
     void  DrawEntry(const Entry& e, float screenY, float alpha) const;
+
+    Font  warFont;
+    bool  fontLoaded  = false;
 
     int   W, H;
     bool  shouldClose = false;

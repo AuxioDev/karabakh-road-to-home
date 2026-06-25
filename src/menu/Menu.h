@@ -57,6 +57,9 @@ private:
 
     float titleAlpha;
 
+    Font            warFont;
+    bool            fontLoaded;
+
     Texture2D       bgTexture;
     bool            bgLoaded;
 

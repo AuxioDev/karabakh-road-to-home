@@ -8,6 +8,7 @@ enum class SettingsTab { CONTROLS, AUDIO, VIDEO };
 class SettingsScreen {
 public:
     SettingsScreen(int screenW, int screenH, GameConfig* cfg);
+    ~SettingsScreen();
 
     void Update(float dt);
     void Draw();
@@ -72,6 +73,9 @@ private:
     void DrawVideoTab(float fa) const;
 
     // ── state ────────────────────────────────────────────────────────────────
+    Font        warFont;
+    bool        fontLoaded = false;
+
     int         W, H;
     GameConfig* config;
     SettingsTab activeTab   = SettingsTab::CONTROLS;

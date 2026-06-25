@@ -31,10 +31,16 @@ static Color LerpColor(Color a, Color b, float t) {
 Menu::Menu(int w, int h, GameConfig* cfg)
     : config(cfg), screenW(w), screenH(h), elapsed(0.0f),
       nextState(GameState::MAIN_MENU), shouldTransition(false),
-      shouldQuit(false), titleAlpha(0.0f), bgLoaded(false),
+      shouldQuit(false), titleAlpha(0.0f), fontLoaded(false), bgLoaded(false),
       shaderLoaded(false), shaderTimeLoc(-1), shaderGrainLoc(-1),
       quitDialogVisible(false), dialogAlpha(0.0f), escSuppressed(false)
 {
+    if (FileExists("data/fonts/BebasNeue-Regular.ttf")) {
+        warFont    = LoadFontEx("data/fonts/BebasNeue-Regular.ttf", 128, nullptr, 0);
+        fontLoaded = IsFontValid(warFont);
+        if (fontLoaded) SetTextureFilter(warFont.texture, TEXTURE_FILTER_BILINEAR);
+    }
+
     if (FileExists("data/textures/menu_bg.png")) {
         bgTexture = LoadTexture("data/textures/menu_bg.png");
         bgLoaded  = IsTextureValid(bgTexture);
@@ -64,6 +70,7 @@ Menu::Menu(int w, int h, GameConfig* cfg)
 }
 
 Menu::~Menu() {
+    if (fontLoaded)   UnloadFont(warFont);
     if (bgLoaded)     UnloadTexture(bgTexture);
     if (shaderLoaded) UnloadShader(postShader);
     UnloadRenderTexture(renderTarget);
@@ -225,35 +232,52 @@ void Menu::DrawTitle() {
     const char* line2 = "The Road Home";
     const char* line3 = "2020  -  PATRIOTIC WAR";
 
-    int fs1 = 80, fs2 = 38, fs3 = 15;
-    int cx  = screenW / 2;
-    int ty  = (int)(screenH * 0.13f);
+    float fs1 = 90.0f, fs2 = 42.0f, fs3 = 17.0f;
+    float cx  = (float)(screenW / 2);
+    float ty  = (float)(screenH * 0.13f);
 
-    // Drop shadow
-    DrawText(line1,
-             cx - MeasureText(line1, fs1) / 2 + 2, ty + 3,
-             fs1, WithAlpha({ 0, 0, 0, 255 }, a * 0.6f));
+    if (fontLoaded) {
+        Vector2 sz1 = MeasureTextEx(warFont, line1, fs1, 2);
+        Vector2 sz2 = MeasureTextEx(warFont, line2, fs2, 2);
+        Vector2 sz3 = MeasureTextEx(warFont, line3, fs3, 1);
 
-    // Main title
-    DrawText(line1,
-             cx - MeasureText(line1, fs1) / 2, ty,
-             fs1, WithAlpha(C_TITLE, a));
+        // Drop shadow
+        DrawTextEx(warFont, line1,
+                   { cx - sz1.x / 2 + 2, ty + 3 }, fs1, 2,
+                   WithAlpha({ 0, 0, 0, 255 }, a * 0.6f));
+        // Main title
+        DrawTextEx(warFont, line1,
+                   { cx - sz1.x / 2, ty }, fs1, 2,
+                   WithAlpha(C_TITLE, a));
 
-    ty += fs1 + 6;
-    DrawText(line2,
-             cx - MeasureText(line2, fs2) / 2, ty,
-             fs2, WithAlpha(C_SUBTITLE, a));
+        ty += sz1.y + 6;
+        DrawTextEx(warFont, line2,
+                   { cx - sz2.x / 2, ty }, fs2, 2,
+                   WithAlpha(C_SUBTITLE, a));
 
-    ty += fs2 + 16;
+        ty += sz2.y + 16;
 
-    // Accent divider
-    int lw = MeasureText(line3, fs3) + 80;
-    DrawLine(cx - lw / 2, ty, cx + lw / 2, ty, WithAlpha(C_ACCENT, a * 0.5f));
-    ty += 9;
+        int lw = (int)(sz3.x) + 80;
+        DrawLine((int)(cx - lw / 2), (int)ty, (int)(cx + lw / 2), (int)ty,
+                 WithAlpha(C_ACCENT, a * 0.5f));
+        ty += 9;
 
-    DrawText(line3,
-             cx - MeasureText(line3, fs3) / 2, ty,
-             fs3, WithAlpha(C_SUBTITLE, a * 0.7f));
+        DrawTextEx(warFont, line3,
+                   { cx - sz3.x / 2, ty }, fs3, 1,
+                   WithAlpha(C_SUBTITLE, a * 0.7f));
+    } else {
+        int ifs1 = (int)fs1, ifs2 = (int)fs2, ifs3 = (int)fs3;
+        int ity  = (int)ty,  icx  = (int)cx;
+        DrawText(line1, icx - MeasureText(line1, ifs1) / 2 + 2, ity + 3, ifs1, WithAlpha({ 0,0,0,255 }, a * 0.6f));
+        DrawText(line1, icx - MeasureText(line1, ifs1) / 2,      ity,     ifs1, WithAlpha(C_TITLE, a));
+        ity += ifs1 + 6;
+        DrawText(line2, icx - MeasureText(line2, ifs2) / 2,      ity,     ifs2, WithAlpha(C_SUBTITLE, a));
+        ity += ifs2 + 16;
+        int lw = MeasureText(line3, ifs3) + 80;
+        DrawLine(icx - lw / 2, ity, icx + lw / 2, ity, WithAlpha(C_ACCENT, a * 0.5f));
+        ity += 9;
+        DrawText(line3, icx - MeasureText(line3, ifs3) / 2,      ity,     ifs3, WithAlpha(C_SUBTITLE, a * 0.7f));
+    }
 }
 
 void Menu::DrawButtons() {
@@ -310,25 +334,39 @@ void Menu::DrawButtons() {
                       { C_RED.r, C_RED.g, C_RED.b, (unsigned char)(255 * ha * fa) });
 
         // — Text —
-        int fs = 22;
-        int tx = (int)(r.x + 16);
-        int ty = (int)(r.y + (r.height - fs) * 0.5f);
+        float fs = 26.0f;
         Color textCol = LerpColor(WithAlpha(C_BTN_NORM, fa),
                                   WithAlpha(C_BTN_HOV,  fa), ha);
-        // drop shadow
-        DrawText(btn.label.c_str(), tx + 1, ty + 1, fs,
-                 { 0, 0, 0, (unsigned char)(100 * fa) });
-        DrawText(btn.label.c_str(), tx, ty, fs, textCol);
+        if (fontLoaded) {
+            Vector2 sz = MeasureTextEx(warFont, btn.label.c_str(), fs, 1);
+            float tx = r.x + 16;
+            float ty = r.y + (r.height - sz.y) * 0.5f;
+            DrawTextEx(warFont, btn.label.c_str(), { tx + 1, ty + 1 }, fs, 1,
+                       { 0, 0, 0, (unsigned char)(100 * fa) });
+            DrawTextEx(warFont, btn.label.c_str(), { tx, ty }, fs, 1, textCol);
+        } else {
+            int ifs = (int)fs;
+            int tx  = (int)(r.x + 16);
+            int ty  = (int)(r.y + (r.height - ifs) * 0.5f);
+            DrawText(btn.label.c_str(), tx + 1, ty + 1, ifs, { 0, 0, 0, (unsigned char)(100 * fa) });
+            DrawText(btn.label.c_str(), tx, ty, ifs, textCol);
+        }
     }
 }
 
 void Menu::DrawVersionTag() {
     const char* tag = "v0.1.0  alpha";
-    int sz = 11;
-    DrawText(tag,
-             screenW - MeasureText(tag, sz) - 10,
-             screenH - sz - 8,
-             sz, { 60, 55, 45, 160 });
+    float sz = 13.0f;
+    if (fontLoaded) {
+        Vector2 tsz = MeasureTextEx(warFont, tag, sz, 1);
+        DrawTextEx(warFont, tag,
+                   { (float)screenW - tsz.x - 10, (float)screenH - tsz.y - 8 },
+                   sz, 1, { 60, 55, 45, 160 });
+    } else {
+        int isz = (int)sz;
+        DrawText(tag, screenW - MeasureText(tag, isz) - 10, screenH - isz - 8,
+                 isz, { 60, 55, 45, 160 });
+    }
 }
 
 void Menu::DrawQuitDialog() {
@@ -356,19 +394,25 @@ void Menu::DrawQuitDialog() {
 
     // Title
     const char* title = "QUIT GAME?";
-    int tfs = 38;
-    DrawText(title,
-             (int)(dx + (dw - MeasureText(title, tfs)) / 2.0f),
-             (int)(dy + 30),
-             tfs, WithAlpha(C_TITLE, a));
+    float tfs = 42.0f;
+    float sfs = 18.0f;
+    if (fontLoaded) {
+        Vector2 tsz = MeasureTextEx(warFont, title, tfs, 2);
+        DrawTextEx(warFont, title,
+                   { dx + (dw - tsz.x) / 2.0f, dy + 30 }, tfs, 2,
+                   WithAlpha(C_TITLE, a));
 
-    // Subtitle
-    const char* sub = "Are you sure you want to quit?";
-    int sfs = 16;
-    DrawText(sub,
-             (int)(dx + (dw - MeasureText(sub, sfs)) / 2.0f),
-             (int)(dy + 30 + tfs + 14),
-             sfs, WithAlpha(C_SUBTITLE, a));
+        const char* sub = "Are you sure you want to quit?";
+        Vector2 ssz = MeasureTextEx(warFont, sub, sfs, 1);
+        DrawTextEx(warFont, sub,
+                   { dx + (dw - ssz.x) / 2.0f, dy + 30 + tsz.y + 14 }, sfs, 1,
+                   WithAlpha(C_SUBTITLE, a));
+    } else {
+        int itfs = (int)tfs, isfs = (int)sfs;
+        const char* sub = "Are you sure you want to quit?";
+        DrawText(title, (int)(dx + (dw - MeasureText(title, itfs)) / 2.0f), (int)(dy + 30), itfs, WithAlpha(C_TITLE, a));
+        DrawText(sub,   (int)(dx + (dw - MeasureText(sub,   isfs)) / 2.0f), (int)(dy + 30 + itfs + 14), isfs, WithAlpha(C_SUBTITLE, a));
+    }
 
     // Dialog buttons
     auto drawBtn = [&](const DialogButton& btn, const char* label) {
@@ -380,13 +424,22 @@ void Menu::DrawQuitDialog() {
         DrawRectangleLinesEx(btn.bounds, 1.0f,
                              WithAlpha(C_ACCENT, a * (0.45f + 0.55f * btn.hoverAlpha)));
 
-        int fs = 22;
+        float fs = 24.0f;
         Color col = LerpColor(WithAlpha(C_BTN_NORM, a),
                               WithAlpha(C_BTN_HOV,  a), btn.hoverAlpha);
-        DrawText(label,
-                 (int)(btn.bounds.x + (btn.bounds.width  - MeasureText(label, fs)) / 2.0f),
-                 (int)(btn.bounds.y + (btn.bounds.height - fs) / 2.0f),
-                 fs, col);
+        if (fontLoaded) {
+            Vector2 sz = MeasureTextEx(warFont, label, fs, 1);
+            DrawTextEx(warFont, label,
+                       { btn.bounds.x + (btn.bounds.width  - sz.x) / 2.0f,
+                         btn.bounds.y + (btn.bounds.height - sz.y) / 2.0f },
+                       fs, 1, col);
+        } else {
+            int ifs = (int)fs;
+            DrawText(label,
+                     (int)(btn.bounds.x + (btn.bounds.width  - MeasureText(label, ifs)) / 2.0f),
+                     (int)(btn.bounds.y + (btn.bounds.height - ifs) / 2.0f),
+                     ifs, col);
+        }
     };
 
     drawBtn(dlgYes, "YES");
