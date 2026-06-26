@@ -27,12 +27,15 @@ private:
     void OnTrigger(const std::string& id);
     void SpawnEnemies();
     void DrawPauseOverlay();
+    void DrawDeathScreen();
 
     int         W, H;
     GameConfig* config;
 
     Font warFont;
-    bool fontLoaded = false;
+    bool fontLoaded   = false;
+    Font azFont;
+    bool azFontLoaded = false;
 
     Player             player;
     Level              level;
@@ -42,7 +45,9 @@ private:
 
     bool        returnToMenu = false;
     bool        paused       = false;
+    bool        dead         = false;
     float       fadeAlpha    = 0.f;
     float       hitFlash     = 0.f;
+    float       deadFade     = 0.f;
     std::string objective;
 };
