@@ -1,5 +1,6 @@
 #pragma once
 #include "raylib.h"
+#include "rlgl.h"
 #include "core/GameConfig.h"
 #include "game/Player.h"
 #include "game/Level.h"
@@ -28,6 +29,7 @@ private:
     void SpawnEnemies();
     void DrawPauseOverlay();
     void DrawDeathScreen();
+    void GoToMenu();    // cleanly exit play state back to the main menu
 
     int         W, H;
     GameConfig* config;
@@ -42,6 +44,11 @@ private:
     Weapon             weapon;
     std::vector<Enemy> enemies;
     Hud                hud;
+
+    // Shared soldier model rendered for all enemies.
+    // Replace Soldier.fbx with Soldier.glb (GLTF) for Raylib to load it.
+    Model soldierModel;
+    bool  soldierLoaded = false;
 
     bool        returnToMenu = false;
     bool        paused       = false;

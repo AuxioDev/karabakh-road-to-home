@@ -1,0 +1,89 @@
+# File produced by Open Asset Import Library (http://www.assimp.sf.net)
+# (assimp v5.4.0)
+
+newmtl manniquen1_2
+Kd 0.479999989 0.479999989 0.479999989
+Ka 0 0 0
+Ks 0.479999989 0.479999989 0.479999989
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2
+map_Kd C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\openglhell
+
+newmtl Mat_FemaleArm_Nail2
+Kd 0.215860501 0.215860501 0.215860501
+Ka 0 0 0
+Ks 0.215860501 0.215860501 0.215860501
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 100
+illum 2
+map_Kd C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\FemaleArms.jpg
+
+newmtl DefaultMaterial
+Kd 0.800000012 0.800000012 0.800000012
+illum 1
+
+newmtl AKS74U_3
+Kd 0.800000012 0.800000012 0.800000012
+Ka 0 0 0
+Ks 0.800000012 0.800000012 0.800000012
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2
+bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_3_NRM.png
+map_bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_3_NRM.png
+
+newmtl AKS74U_1
+Kd 0.800000012 0.800000012 0.800000012
+Ka 0 0 0
+Ks 0.800000012 0.800000012 0.800000012
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2
+bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_1_NRM.png
+map_bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_1_NRM.png
+
+newmtl AKS74U_4
+Kd 0.800000012 0.800000012 0.800000012
+Ka 0 0 0
+Ks 0.800000012 0.800000012 0.800000012
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2
+bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_4_NRM.png
+map_bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_4_NRM.png
+
+newmtl AKS74U_0
+Kd 0.800000012 0.800000012 0.800000012
+Ka 0 0 0
+Ks 0.800000012 0.800000012 0.800000012
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2
+bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_0_NRM.png
+map_bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_0_NRM.png
+
+newmtl AKS74U_2
+Kd 0.800000012 0.800000012 0.800000012
+Ka 0 0 0
+Ks 0.800000012 0.800000012 0.800000012
+Ke 0 0 0
+Tf 0 0 0
+d 1
+Ns 25
+illum 2
+bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_2_NRM.png
+map_bump C:\Users\livinamuk\Desktop\Unloved\Artists\Fnuxray\final maybe\ak textures\AKS74U_2_NRM.png
+

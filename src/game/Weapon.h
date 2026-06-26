@@ -1,24 +1,72 @@
 #pragma once
+#include "raylib.h"
 
-enum class WeaponState { IDLE, RELOADING };
+enum class WeaponAction {
+    DRAWING,    // weapon slides up on spawn / respawn
+    IDLE,       // ready to fire, no movement
+    FIRING,     // shot fired, brief lock-out
+    RELOADING   // full reload in progress
+};
 
 struct Weapon {
-    int         ammo         = 30;
-    int         ammoReserve  = 120;
-    int         magSize      = 30;
-    float       fireRate     = 10.f;    // shots per second
-    float       fireCooldown = 0.f;
-    float       reloadTime   = 2.0f;
-    float       reloadTimer  = 0.f;
-    float       damage       = 25.f;
-    float       range        = 300.f;
-    WeaponState state        = WeaponState::IDLE;
-    float       recoilY      = 0.f;
+    // ── Stats ────────────────────────────────────────────
+    int   ammo         = 30;
+    int   ammoReserve  = 120;
+    int   magSize      = 30;
+    float fireRate     = 10.f;       // shots/second
+    float fireCooldown = 0.f;
+    float reloadTime   = 2.3f;
+    float reloadTimer  = 0.f;
+    float damage       = 25.f;
+    float range        = 300.f;
+
+    // ── State ────────────────────────────────────────────
+    WeaponAction action    = WeaponAction::DRAWING;
+    float        drawTimer = 0.f;
+    static constexpr float kDrawTime = 0.52f;
+
+    // ── Visual state (read by DrawViewModel) ─────────────
+    float recoilPitch  = 0.f;   // +ve = kick up, applied to camera pitch
+    float swayX        = 0.f;   // world-space lateral offset, screen-space feel
+    float swayY        = 0.f;
+    float animTimer    = 0.f;   // time accumulator for animation stepping
+
+    // ── Model & animations ───────────────────────────────
+    // Swap the path to a .glb/.gltf when model is available.
+    // Falls back to procedural shape if meshCount == 0 after load.
+    Model model       = {};
+    bool  modelLoaded = false;
+
+    // Auto-fit: computed from the model bounding box at load so the view model
+    // is a sane real-world size regardless of how the GLB was exported.
+    float   modelScale  = 1.f;            // uniform scale applied to the mesh
+    Vector3 modelCenter = { 0.f, 0.f, 0.f };  // local-space centroid (pivot fix)
+
+    // Each array holds one ModelAnimation loaded from a separate animation file.
+    ModelAnimation* animIdle      = nullptr; int animIdleCount   = 0; int frameIdle   = 0;
+    ModelAnimation* animFire      = nullptr; int animFireCount   = 0; int frameFire   = 0;
+    ModelAnimation* animReload    = nullptr; int animReloadCount = 0; int frameReload = 0;
+    ModelAnimation* animWalk      = nullptr; int animWalkCount   = 0; int frameWalk   = 0;
 
     void Init();
-    void Update(float dt);
+    void LoadAssets();
+    void UnloadAssets();
+
+    // isMoving: drives walk animation. mouseDelta: drives sway.
+    void Update(float dt, bool isMoving, Vector2 mouseDelta);
+
+    // Must be called inside BeginMode3D / EndMode3D with rlDisableDepthTest active.
+    void DrawViewModel(Vector3 camPos, float yaw, float pitch,
+                       float adsAmount, float playerBob) const;
+
     bool TryFire();
     void StartReload();
+    void StartDraw();
     bool CanFire()     const;
-    bool IsReloading() const { return state == WeaponState::RELOADING; }
+    bool IsReloading() const { return action == WeaponAction::RELOADING; }
+    bool IsReady()     const { return action == WeaponAction::IDLE || action == WeaponAction::FIRING; }
+
+private:
+    void TickAnimation(bool isMoving, float dt);
+    void DrawProcedural(Vector3 pos, float yawDeg, float pitchDeg) const;
 };

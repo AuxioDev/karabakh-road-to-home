@@ -2,6 +2,10 @@
 #include "raymath.h"
 #include <cmath>
 
+// Scale factor for UniSexGuyScaled.fbx / Soldier.glb.
+// Set to 0.01f if the model was exported in centimetres.
+static constexpr float kSoldierScale = 1.f;
+
 void Enemy::Init(Vector3 pos, float startYaw, std::vector<Vector3> wps) {
     position         = pos;
     yaw              = startYaw;
@@ -131,4 +135,28 @@ void Enemy::Draw() const {
 void Enemy::TakeDamage(float dmg) {
     hp = fmaxf(0.f, hp - dmg);
     if (hp <= 0.f) state = EnemyState::DEAD;
+}
+
+void Enemy::DrawWithModel(const Model& m) const {
+    if (state == EnemyState::DEAD) {
+        // Lay flat: rotate 90° around X so the model lies on the ground
+        DrawModelEx(const_cast<Model&>(m),
+                    { position.x, position.y + 0.15f, position.z },
+                    { 1.f, 0.f, 0.f }, 90.f,
+                    { kSoldierScale, kSoldierScale, kSoldierScale },
+                    { 60, 60, 60, 180 });
+        return;
+    }
+
+    Color tint = (state == EnemyState::ATTACK) ? Color{ 200, 180, 160, 255 }
+               : (state == EnemyState::ALERT)  ? Color{ 210, 195, 170, 255 }
+               :                                  Color{ 220, 210, 185, 255 };
+
+    // Rotate model to face enemy yaw. Soldier model is exported facing +Z,
+    // so we rotate around Y by (yaw + 180°) to align with our convention.
+    DrawModelEx(const_cast<Model&>(m),
+                position,
+                { 0.f, 1.f, 0.f }, yaw + 180.f,
+                { kSoldierScale, kSoldierScale, kSoldierScale },
+                tint);
 }

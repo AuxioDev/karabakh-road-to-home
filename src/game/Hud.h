@@ -9,10 +9,11 @@ public:
               int ammo, int ammoReserve,
               bool reloading, float reloadProgress,
               const std::string& objective,
-              Font warFont, bool fontLoaded) const;
+              Font warFont, bool fontLoaded,
+              float adsAmount = 0.f) const;
 
 private:
-    void DrawCrosshair(int cx, int cy) const;
+    void DrawCrosshair(int cx, int cy, unsigned char alpha) const;
     void DrawHealthBar(int x, int y, int w, int h,
                        float hp, float maxHp) const;
 };

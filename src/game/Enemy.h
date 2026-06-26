@@ -24,7 +24,8 @@ struct Enemy {
     void Init(Vector3 pos, float startYaw, std::vector<Vector3> wps);
     void Update(float dt, Vector3 playerPos,
                 const std::vector<BoundingBox>& levelColliders);
-    void Draw()       const;
+    void Draw()                              const;
+    void DrawWithModel(const Model& m)       const;
     void TakeDamage(float dmg);
     bool IsAlive()    const { return hp > 0.f; }
     BoundingBox GetBounds() const;

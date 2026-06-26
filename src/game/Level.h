@@ -22,6 +22,8 @@ struct LevelProp {
 
 class Level {
 public:
+    ~Level();
+
     void LoadTestLevel();
     void Draw() const;
     void CheckTriggers(Vector3 playerPos,
@@ -29,13 +31,34 @@ public:
 
     const std::vector<BoundingBox>& Colliders() const { return colliders; }
 
+    // Terrain queries
+    float HeightAt(float x, float z) const;   // world ground height (Y) at (x,z)
+    float Extent() const { return terrainExtent; }  // half-size of the playfield
+
     SpawnPoint              playerSpawn;
     std::vector<SpawnPoint> enemySpawns;
 
 private:
+    // ── Heightmap terrain ────────────────────────────────────────────────────
+    Model     terrain        = {};
+    bool      terrainLoaded  = false;
+    Texture2D terrainTex     = {};
+    bool      terrainTexOk   = false;
+
+    std::vector<float> heights;        // normalized [0,1], hmN × hmN, row-major
+    int     hmN          = 192;        // heightmap resolution
+    float   terrainExtent = 75.f;      // playfield spans [-extent, +extent] in X/Z
+    float   terrainMaxH   = 22.f;      // peak height in world units
+    Vector3 terrainOffset = {};        // model translation (centres the mesh)
+
+    void  GenerateTerrain();
+    void  UnloadTerrain();
+    float SampleNorm(float fx, float fz) const;   // bilinear, normalized height
+
+    // ── Props / gameplay ─────────────────────────────────────────────────────
     std::vector<LevelProp>     props;
     std::vector<TriggerVolume> triggers;
     std::vector<BoundingBox>   colliders;
 
-    float floorSize = 60.f;
+    void PlaceProps();
 };

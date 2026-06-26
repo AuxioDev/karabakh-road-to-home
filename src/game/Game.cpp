@@ -47,12 +47,20 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
         }
     }
 
+    if (FileExists("data/models/Soldier.glb")) {
+        soldierModel  = LoadModel("data/models/Soldier.glb");
+        soldierLoaded = (soldierModel.meshCount > 0);
+    }
+
+    weapon.LoadAssets();
     level.LoadTestLevel();
 }
 
 Game::~Game() {
     if (fontLoaded)   UnloadFont(warFont);
     if (azFontLoaded) UnloadFont(azFont);
+    if (soldierLoaded) UnloadModel(soldierModel);
+    weapon.UnloadAssets();
 }
 
 void Game::Open() {
@@ -64,12 +72,13 @@ void Game::Open() {
     deadFade     = 0.f;
     objective    = "ELIMINATE ALL HOSTILES";
 
-    player.Init(level.playerSpawn.position, level.playerSpawn.yawDeg);
-    weapon.Init();
-    SpawnEnemies();
-
-    // Reset triggers so they fire again each playthrough
+    // Rebuild terrain props, spawn points and triggers for a fresh playthrough.
     level.LoadTestLevel();
+
+    player.Init(level.playerSpawn.position, level.playerSpawn.yawDeg, level.Extent());
+    weapon.Init();
+    weapon.StartDraw();
+    SpawnEnemies();
 
     DisableCursor();
 }
@@ -78,11 +87,13 @@ void Game::SpawnEnemies() {
     enemies.clear();
     for (const auto& sp : level.enemySpawns) {
         float yr   = DEG2RAD * sp.yawDeg;
-        Vector3 wp2 = {
-            sp.position.x + sinf(yr) * 8.f,
-            sp.position.y,
-            sp.position.z + cosf(yr) * 8.f
-        };
+        float wx   = sp.position.x + sinf(yr) * 8.f;
+        float wz   = sp.position.z + cosf(yr) * 8.f;
+        // Clamp patrol target inside the playfield, then plant it on the terrain.
+        float lim  = level.Extent() - 2.f;
+        wx = Clamp(wx, -lim, lim);
+        wz = Clamp(wz, -lim, lim);
+        Vector3 wp2 = { wx, level.HeightAt(wx, wz), wz };
         Enemy e;
         e.Init(sp.position, sp.yawDeg, { sp.position, wp2 });
         enemies.push_back(e);
@@ -129,6 +140,8 @@ void Game::UpdateEnemies(float dt) {
 
     for (auto& e : enemies) {
         e.Update(dt, playerPos, level.Colliders());
+        // Keep the enemy planted on the terrain surface.
+        e.position.y = level.HeightAt(e.position.x, e.position.z);
 
         if (e.IsAlive() && e.firedThisFrame) {
             e.firedThisFrame = false;
@@ -144,13 +157,21 @@ void Game::UpdateEnemies(float dt) {
         objective = "AREA CLEAR";
 }
 
+void Game::GoToMenu() {
+    // Single exit path: reset transient play state and hand control back to main().
+    paused       = false;
+    dead         = false;
+    returnToMenu = true;
+    EnableCursor();
+}
+
 void Game::Update(float dt) {
     fadeAlpha = Clamp(fadeAlpha + dt * 3.f, 0.f, 1.f);
 
     if (dead) {
         deadFade = Clamp(deadFade + dt * 1.2f, 0.f, 1.f);
         if (IsKeyPressed(KEY_ENTER)) Open();
-        if (IsKeyPressed(KEY_M))    { EnableCursor(); returnToMenu = true; }
+        if (IsKeyPressed(KEY_M))     GoToMenu();
         return;
     }
 
@@ -162,10 +183,26 @@ void Game::Update(float dt) {
         else        DisableCursor();
     }
 
-    if (paused) return;
+    if (paused) {
+        // Pause-menu input lives here (not in Draw) so it is handled exactly once.
+        if (IsKeyPressed(KEY_M)) GoToMenu();
+        return;
+    }
 
-    player.Update(dt, *config, level.Colliders());
-    weapon.Update(dt);
+    player.Update(dt, *config, level.Colliders(),
+                  [this](float x, float z) { return level.HeightAt(x, z); });
+
+    // Determine whether player is moving (for weapon walk animation)
+    bool playerMoving = IsKeyDown(config->keyForward) || IsKeyDown(config->keyBackward)
+                     || IsKeyDown(config->keyLeft)    || IsKeyDown(config->keyRight);
+    weapon.Update(dt, playerMoving, GetMouseDelta());
+
+    // Apply weapon recoil kick to player pitch
+    if (weapon.recoilPitch > 0.1f) {
+        player.pitch += weapon.recoilPitch * dt * 60.f;
+        player.pitch  = Clamp(player.pitch, -89.f, 89.f);
+    }
+
     HandleShooting();
     UpdateEnemies(dt);
     level.CheckTriggers(player.camera.position,
@@ -181,10 +218,38 @@ void Game::Draw() {
     BeginDrawing();
     ClearBackground({ 44, 50, 60, 255 });   // overcast sky
 
-    BeginMode3D(player.camera);
+    // ── World pass ───────────────────────────────────────────────────────────
+    // ADS zooms the world FOV; viewmodel uses a fixed separate FOV below.
+    Camera3D worldCam  = player.camera;
+    worldCam.fovy      = Lerp(75.f, 55.f, player.adsAmount);
+
+    BeginMode3D(worldCam);
         level.Draw();
-        for (const auto& e : enemies) e.Draw();
+        for (const auto& e : enemies) {
+            if (soldierLoaded) e.DrawWithModel(soldierModel);
+            else               e.Draw();
+        }
     EndMode3D();
+
+    // ── Viewmodel pass (depth-test disabled so weapon is always on top) ──────
+    rlDrawRenderBatchActive();   // flush world geometry before changing GL state
+
+    Camera3D vmCam = player.camera;
+    vmCam.fovy     = 70.f;      // fixed viewmodel FOV, independent of ADS zoom
+    BeginMode3D(vmCam);
+        // BeginMode3D re-enables depth testing internally, so disable it *here*
+        // (after the Begin) to keep the weapon from being occluded by the world.
+        rlDisableDepthTest();
+        // The view-model orientation basis is left-handed (mirror), which would
+        // otherwise cull every front face — disable backface culling for it.
+        rlDisableBackfaceCulling();
+        weapon.DrawViewModel(player.camera.position, player.yaw, player.pitch,
+                             player.adsAmount, player.bobOffset);
+        rlDrawRenderBatchActive();
+        rlEnableBackfaceCulling();
+    EndMode3D();
+    // EndMode3D leaves depth testing disabled — exactly what the 2D HUD wants,
+    // otherwise HUD pixels get depth-clipped against the world buffer.
 
     // HUD
     float reloadProg = weapon.IsReloading()
@@ -194,7 +259,8 @@ void Game::Draw() {
              player.hp, player.maxHp,
              weapon.ammo, weapon.ammoReserve,
              weapon.IsReloading(), reloadProg,
-             objective, warFont, fontLoaded);
+             objective, warFont, fontLoaded,
+             player.adsAmount);
 
     // Hit vignette
     if (hitFlash > 0.01f) {
@@ -288,10 +354,5 @@ void Game::DrawPauseOverlay() {
         DrawText(sub,
                  W/2 - MeasureText(sub, (int)sfs)/2, H/2 + 26, (int)sfs,
                  { 130, 134, 112, 200 });
-    }
-
-    if (IsKeyPressed(KEY_M)) {
-        EnableCursor();
-        returnToMenu = true;
     }
 }

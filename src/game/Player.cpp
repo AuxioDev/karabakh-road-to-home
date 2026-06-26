@@ -2,7 +2,8 @@
 #include "raymath.h"
 #include <cmath>
 
-void Player::Init(Vector3 spawnPos, float spawnYaw) {
+void Player::Init(Vector3 spawnPos, float spawnYaw, float extent) {
+    worldExtent = extent;
     yaw       = spawnYaw;
     pitch     = 0.f;
     velY      = 0.f;
@@ -36,9 +37,13 @@ Vector3 Player::GetRight() const {
 }
 
 void Player::UpdateLook(float dt, const GameConfig& cfg) {
-    (void)dt;
+    // ADS: right mouse button
+    float adsTarget = IsMouseButtonDown(MOUSE_RIGHT_BUTTON) ? 1.f : 0.f;
+    adsAmount = Lerp(adsAmount, adsTarget, dt * 14.f);
+
+    // Sensitivity reduced while ADSing for precision
     Vector2 md   = GetMouseDelta();
-    float   sens = cfg.mouseSensitivity * 0.08f;
+    float   sens = cfg.mouseSensitivity * 0.08f * (1.f - adsAmount * 0.35f);
     yaw   -= md.x * sens;
     pitch += (cfg.invertY ? md.y : -md.y) * sens;
     pitch  = Clamp(pitch, -89.f, 89.f);
@@ -47,7 +52,8 @@ void Player::UpdateLook(float dt, const GameConfig& cfg) {
 }
 
 void Player::UpdateMove(float dt, const GameConfig& cfg,
-                         const std::vector<BoundingBox>& colliders) {
+                         const std::vector<BoundingBox>& colliders,
+                         const GroundFn& ground) {
     float eyeH = CurrentEyeHeight();
     Vector3 foot = {
         camera.position.x,
@@ -92,12 +98,20 @@ void Player::UpdateMove(float dt, const GameConfig& cfg,
     foot.x += dir.x * speed * dt;
     foot.z += dir.z * speed * dt;
 
+    // Keep the player on the terrain mesh (avoid walking off into the void).
+    float lim = worldExtent - 1.f;
+    foot.x = Clamp(foot.x, -lim, lim);
+    foot.z = Clamp(foot.z, -lim, lim);
+
+    // Vertical: gravity + jump, with the ground following the terrain height.
+    float groundY = ground ? ground(foot.x, foot.z) : 0.f;
+
     if (doJump) velY = kJumpVel;
     velY   += kGravity * dt;
     foot.y += velY * dt;
 
-    if (foot.y <= 0.f) {
-        foot.y   = 0.f;
+    if (foot.y <= groundY) {
+        foot.y   = groundY;
         velY     = 0.f;
         grounded = true;
     } else {
@@ -139,9 +153,10 @@ void Player::ResolveColliders(const std::vector<BoundingBox>& colliders) {
 }
 
 void Player::Update(float dt, const GameConfig& cfg,
-                    const std::vector<BoundingBox>& colliders) {
+                    const std::vector<BoundingBox>& colliders,
+                    const GroundFn& ground) {
     UpdateLook(dt, cfg);
-    UpdateMove(dt, cfg, colliders);
+    UpdateMove(dt, cfg, colliders, ground);
 }
 
 void Player::TakeDamage(float dmg) {
