@@ -32,14 +32,14 @@ Vector3 Player::GetForward() const {
 
 Vector3 Player::GetRight() const {
     float yr = DEG2RAD * yaw;
-    return { cosf(yr), 0.f, -sinf(yr) };
+    return { -cosf(yr), 0.f, sinf(yr) };
 }
 
 void Player::UpdateLook(float dt, const GameConfig& cfg) {
     (void)dt;
     Vector2 md   = GetMouseDelta();
     float   sens = cfg.mouseSensitivity * 0.08f;
-    yaw   += md.x * sens;
+    yaw   -= md.x * sens;
     pitch += (cfg.invertY ? md.y : -md.y) * sens;
     pitch  = Clamp(pitch, -89.f, 89.f);
     if (yaw >  360.f) yaw -= 360.f;
@@ -67,7 +67,7 @@ void Player::UpdateMove(float dt, const GameConfig& cfg,
 
     float   yr    = DEG2RAD * yaw;
     Vector3 fwd   = { sinf(yr), 0.f, cosf(yr) };
-    Vector3 right = { cosf(yr), 0.f, -sinf(yr) };
+    Vector3 right = { -cosf(yr), 0.f, sinf(yr) };
 
     Vector3 dir = { 0.f, 0.f, 0.f };
     if (mF) dir = Vector3Add(dir, fwd);
