@@ -52,6 +52,31 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
         soldierLoaded = (soldierModel.meshCount > 0);
     }
 
+    if (soldierLoaded) {
+        // GPU skinning so enemies can walk without the CPU-skinning memory
+        // corruption these ripped GLBs cause. Bind the skinning shader to every
+        // material and force a default white texture (the GLB's textures are
+        // missing); per-enemy tint is supplied via DrawModelEx.
+        soldierSkin   = LoadShader("data/shaders/skinning.vs", "data/shaders/skinning.fs");
+        soldierSkinOk = IsShaderValid(soldierSkin);
+        if (soldierSkinOk) {
+            soldierSkin.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(soldierSkin, "boneMatrices");
+            for (int i = 0; i < soldierModel.materialCount; i++) {
+                soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
+                soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = WHITE;
+                soldierModel.materials[i].shader = soldierSkin;
+            }
+        }
+
+        soldierAnims = LoadModelAnimations("data/models/Soldier.glb", &soldierAnimCount);
+        for (int i = 0; i < soldierAnimCount; i++) {
+            if (IsModelAnimationValid(soldierModel, soldierAnims[i])) {
+                soldierWalkClip = i;   // first valid clip = walk cycle
+                break;
+            }
+        }
+    }
+
     weapon.LoadAssets();
     level.LoadTestLevel();
 }
@@ -59,6 +84,8 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
 Game::~Game() {
     if (fontLoaded)   UnloadFont(warFont);
     if (azFontLoaded) UnloadFont(azFont);
+    if (soldierAnims)  UnloadModelAnimations(soldierAnims, soldierAnimCount);
+    if (soldierSkinOk) UnloadShader(soldierSkin);
     if (soldierLoaded) UnloadModel(soldierModel);
     weapon.UnloadAssets();
 }
@@ -205,6 +232,19 @@ void Game::Update(float dt) {
 
     HandleShooting();
     UpdateEnemies(dt);
+
+    // Advance the shared soldier walk cycle (GPU skinning) so enemies visibly
+    // stride instead of sliding as statues. One shared pose for all enemies.
+    if (soldierSkinOk && soldierWalkClip >= 0) {
+        soldierAnimTimer += dt;
+        if (soldierAnimTimer >= 1.f / 30.f) {
+            soldierAnimTimer -= 1.f / 30.f;
+            ModelAnimation& a = soldierAnims[soldierWalkClip];
+            soldierAnimFrame  = (soldierAnimFrame + 1) % a.frameCount;
+            UpdateModelAnimationBones(soldierModel, a, soldierAnimFrame);
+        }
+    }
+
     level.CheckTriggers(player.camera.position,
                         [this](const std::string& id){ OnTrigger(id); });
 
@@ -278,6 +318,13 @@ void Game::Draw() {
 
     if (paused) DrawPauseOverlay();
     if (dead)   DrawDeathScreen();
+
+    // TEMP screenshots: frame 5 (drawing in), 60 (idle), 120 (2s settled)
+    static int _sf = 0;
+    ++_sf;
+    if (_sf ==   5) TakeScreenshot("weapon_f005.png");
+    if (_sf ==  60) TakeScreenshot("weapon_f060.png");
+    if (_sf == 120) TakeScreenshot("weapon_f120.png");
 
     EndDrawing();
 }

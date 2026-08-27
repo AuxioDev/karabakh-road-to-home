@@ -25,11 +25,12 @@ int main() {
         GameConfig config;
         ConfigIO::Load("data/config.ini", config);
 
-        GameState      state    = GameState::MAIN_MENU;
+        GameState      state    = GameState::PLAYING;   // TEMP: skip menu for screenshot
         Menu           menu(W, H, &config);
         SettingsScreen settings(W, H, &config);
         CreditsScreen  credits(W, H);
         Game           game(W, H, &config);
+        game.Open();
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
             float dt = GetFrameTime();

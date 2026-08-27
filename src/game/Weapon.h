@@ -31,6 +31,11 @@ struct Weapon {
     float swayY        = 0.f;
     float animTimer    = 0.f;   // time accumulator for animation stepping
 
+    // Muzzle flash: a short-lived procedural flare drawn at the barrel tip on
+    // every shot (see TryFire / DrawMuzzleFlash). No sprite asset needed.
+    float muzzleFlashTimer = 0.f;
+    static constexpr float kMuzzleFlashTime = 0.06f;
+
     // ── Model & animations ───────────────────────────────
     // Swap the path to a .glb/.gltf when model is available.
     // Falls back to procedural shape if meshCount == 0 after load.
@@ -41,6 +46,13 @@ struct Weapon {
     // is a sane real-world size regardless of how the GLB was exported.
     float   modelScale  = 1.f;            // uniform scale applied to the mesh
     Vector3 modelCenter = { 0.f, 0.f, 0.f };  // local-space centroid (pivot fix)
+
+    // GPU skinning: the rig's CPU skinning data corrupts memory via
+    // UpdateModelAnimation, so we pose it on the GPU (UpdateModelAnimationBones +
+    // a skinning vertex shader) which only touches bone-matrix uniforms.
+    Shader skinShader  = {};
+    bool   skinLoaded  = false;
+    int    animFrame   = 0;
 
     // Each array holds one ModelAnimation loaded from a separate animation file.
     ModelAnimation* animIdle      = nullptr; int animIdleCount   = 0; int frameIdle   = 0;
@@ -57,7 +69,7 @@ struct Weapon {
 
     // Must be called inside BeginMode3D / EndMode3D with rlDisableDepthTest active.
     void DrawViewModel(Vector3 camPos, float yaw, float pitch,
-                       float adsAmount, float playerBob) const;
+                       float adsAmount, float playerBob);
 
     bool TryFire();
     void StartReload();
@@ -67,6 +79,6 @@ struct Weapon {
     bool IsReady()     const { return action == WeaponAction::IDLE || action == WeaponAction::FIRING; }
 
 private:
-    void TickAnimation(bool isMoving, float dt);
     void DrawProcedural(Vector3 pos, float yawDeg, float pitchDeg) const;
+    void DrawMuzzleFlash(Vector3 muzzlePos, Vector3 fwd, Vector3 right, Vector3 up) const;
 };

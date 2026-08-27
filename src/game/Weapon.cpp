@@ -2,6 +2,12 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include <cmath>
+#include <cstdio>
+
+static void WLog(const char* msg) {
+    FILE* f = fopen("weapon_debug.txt", "a");
+    if (f) { fprintf(f, "%s\n", msg); fflush(f); fclose(f); }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -36,16 +42,146 @@ void Weapon::Init() {
 }
 
 void Weapon::LoadAssets() {
-    // NOTE: data/models/AKS74U.glb is a ripped first-person rig that does not work
-    // here — its textures reference absolute paths from the original author's
-    // machine (all fail to load), it is bind-posed as a wide T-pose in millimetre
-    // units, and its materials render nothing. We therefore draw a clean
-    // procedural AK (see DrawProcedural) instead. To use a real model later, load
-    // it here, set modelLoaded = true, and supply a matching scale.
-    modelLoaded = false;
+    WLog("LoadAssets: start");
+    const char* modelPath = "data/models/AKS74U.glb";
+    if (!FileExists(modelPath)) {
+        TraceLog(LOG_WARNING, "WEAPON: AKS74U.glb not found, using procedural fallback");
+        return;
+    }
+
+    WLog("LoadAssets: LoadModel");
+    model = LoadModel(modelPath);
+    WLog("LoadAssets: LoadModel done");
+    if (model.meshCount == 0) {
+        TraceLog(LOG_WARNING, "WEAPON: AKS74U.glb loaded 0 meshes, using procedural fallback");
+        return;
+    }
+
+    WLog("LoadAssets: LoadShader");
+    skinShader = LoadShader("data/shaders/skinning.vs", "data/shaders/skinning.fs");
+    WLog("LoadAssets: LoadShader done");
+    if (!IsShaderValid(skinShader)) {
+        TraceLog(LOG_WARNING, "WEAPON: skinning shader invalid, using procedural fallback");
+        UnloadModel(model);
+        return;
+    }
+    skinShader.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(skinShader, "boneMatrices");
+
+    // No texture files ship with this rip (.mtl points at the original author's
+    // absolute disk paths, .fbx has no embedded image data — verified: 0 JPEG/PNG
+    // signatures in the binary). Flat-shade each material by hand instead of a
+    // blanket WHITE. Order matches AKS74U.mtl (same assimp conversion produced the
+    // .glb), where the rig is: skin/glove arms, then AK metal/furniture parts.
+    // If the GLB ends up with a different material count, colors wrap via modulo —
+    // still better than uniform white, never crashes.
+    static const Color kMatPalette[] = {
+        { 92, 80, 60, 255 },   // manniquen1_2      — arm/glove
+        { 92, 80, 60, 255 },   // Mat_FemaleArm_Nail2 — hand/glove
+        { 40, 42, 36, 255 },   // DefaultMaterial    — small hardware
+        { 48, 52, 44, 255 },   // AKS74U_3
+        { 40, 40, 36, 255 },   // AKS74U_1
+        { 60, 56, 40, 255 },   // AKS74U_4           — furniture (polymer/wood)
+        { 32, 34, 28, 255 },   // AKS74U_0
+        { 48, 52, 44, 255 },   // AKS74U_2
+    };
+    constexpr int kMatPaletteCount = sizeof(kMatPalette) / sizeof(kMatPalette[0]);
+
+    for (int i = 0; i < model.materialCount; i++) {
+        model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
+        model.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = kMatPalette[i % kMatPaletteCount];
+        model.materials[i].shader = skinShader;
+    }
+
+    // Auto-fit: compute uniform scale so the largest dimension is ~0.5 units,
+    // and store the bounding-box centroid for pivot correction.
+    //
+    // GetModelBoundingBox() over the WHOLE model is skewed by two stray 36-vert,
+    // exactly-200-unit cube meshes sitting far off at (~+-1000, ~500, ~1200) —
+    // leftover collision/gizmo proxies from the FBX rip, not part of the visible
+    // rig (confirmed via per-mesh GetMeshBoundingBox: real meshes range from 552
+    // to 80592 verts and cluster within roughly +-65 units; the two proxies are
+    // the only 36-vert meshes and sit ~15x further out). Including them shrank
+    // the auto-fit scale ~17x, rendering the AK as an almost invisible speck.
+    //
+    // Separately, mesh[0]/mesh[1] (materials manniquen1_2/Mat_FemaleArm_Nail2 —
+    // the arm+hand skin) have corrupted vertex data from the rip: confirmed by
+    // forcing identity bone matrices (pure bind pose, no skinning at all) and
+    // seeing the same grotesquely stretched sleeve/fingers — so it's bad source
+    // geometry, not a skinning bug. The AK parts themselves render cleanly.
+    // Drop material indices 1 and 2 everywhere (fit + draw) and show gun-only.
+    constexpr int kMinFitVerts = 200;
+    auto isBrokenArmMat = [](int matIdx) { return matIdx == 1 || matIdx == 2; };
+    BoundingBox bb = { { 1e9f, 1e9f, 1e9f }, { -1e9f, -1e9f, -1e9f } };
+    bool haveBox = false;
+    for (int mi = 0; mi < model.meshCount; mi++) {
+        if (model.meshes[mi].vertexCount < kMinFitVerts) continue;
+        if (isBrokenArmMat(model.meshMaterial[mi])) continue;
+        BoundingBox mbb = GetMeshBoundingBox(model.meshes[mi]);
+        bb.min = Vector3Min(bb.min, mbb.min);
+        bb.max = Vector3Max(bb.max, mbb.max);
+        haveBox = true;
+    }
+    if (!haveBox) bb = GetModelBoundingBox(model);
+
+    Vector3     size = { bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z };
+    float maxDim = fmaxf(fmaxf(size.x, size.y), size.z);
+    modelScale  = (maxDim > 0.001f) ? (0.5f / maxDim) : 1.f;
+    modelCenter = {
+        (bb.min.x + bb.max.x) * 0.5f,
+        (bb.min.y + bb.max.y) * 0.5f,
+        (bb.min.z + bb.max.z) * 0.5f
+    };
+    TraceLog(LOG_INFO, "WEAPON: bounds=(%.1f,%.1f,%.1f)-(%.1f,%.1f,%.1f) maxDim=%.1f scale=%.5f center=(%.1f,%.1f,%.1f)",
+             bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z,
+             maxDim, modelScale, modelCenter.x, modelCenter.y, modelCenter.z);
+
+    // Load animations from the main GLB (embedded); the separate *_Idle/Fire/etc.
+    // GLBs convert to 0 clips and are only tried as optional supplements.
+    WLog("LoadAssets: TryLoadAnims idle");
+    TryLoadAnims(modelPath,                       &animIdle,   &animIdleCount);
+    WLog("LoadAssets: TryLoadAnims fire");
+    TryLoadAnims("data/models/AKS74U_Fire.glb",   &animFire,   &animFireCount);
+    WLog("LoadAssets: TryLoadAnims reload");
+    TryLoadAnims("data/models/AKS74U_Reload.glb", &animReload, &animReloadCount);
+    WLog("LoadAssets: TryLoadAnims walk");
+    TryLoadAnims("data/models/AKS74U_Walk.glb",   &animWalk,   &animWalkCount);
+    WLog("LoadAssets: all anims done");
+
+    TraceLog(LOG_INFO, "WEAPON: AKS74U loaded — meshes=%d mats=%d anims(idle=%d fire=%d reload=%d walk=%d) scale=%.5f",
+             model.meshCount, model.materialCount,
+             animIdleCount, animFireCount, animReloadCount, animWalkCount,
+             modelScale);
+    {
+        char _buf[128];
+        snprintf(_buf, sizeof(_buf), "LoadAssets: model.boneCount=%d animIdle[0].boneCount=%d",
+            model.boneCount, animIdleCount > 0 ? animIdle[0].boneCount : -1);
+        WLog(_buf);
+    }
+
+    // If no animations loaded the skinning shader bone matrices stay uninitialised,
+    // which collapses all vertices to origin. Fall back to the default raylib shader
+    // so the model at least renders in its bind/T-pose.
+    if (animIdleCount == 0) {
+        WLog("LoadAssets: no anims, fallback shader");
+        TraceLog(LOG_WARNING, "WEAPON: no animations found — falling back to default shader (bind pose)");
+        for (int i = 0; i < model.materialCount; i++)
+            model.materials[i].shader = {};
+        UnloadShader(skinShader);
+        skinShader = {};
+        skinLoaded = false;
+    } else {
+        WLog("LoadAssets: UpdateModelAnimationBones prime");
+        UpdateModelAnimationBones(model, animIdle[0], 0);
+        WLog("LoadAssets: prime done");
+        skinLoaded = true;
+    }
+
+    WLog("LoadAssets: done, modelLoaded=true");
+    modelLoaded = true;
 }
 
 void Weapon::UnloadAssets() {
+    if (skinLoaded)  UnloadShader(skinShader);
     if (modelLoaded) UnloadModel(model);
     if (animIdle)    UnloadModelAnimations(animIdle,   animIdleCount);
     if (animFire)    UnloadModelAnimations(animFire,   animFireCount);
@@ -66,10 +202,11 @@ bool Weapon::CanFire() const {
 bool Weapon::TryFire() {
     if (!CanFire()) return false;
     ammo--;
-    fireCooldown = 1.f / fireRate;
-    recoilPitch  = 2.8f;          // degrees, kick upward
-    action       = WeaponAction::FIRING;
-    frameFire    = 0;
+    fireCooldown     = 1.f / fireRate;
+    recoilPitch      = 2.8f;          // degrees, kick upward
+    action           = WeaponAction::FIRING;
+    frameFire        = 0;
+    muzzleFlashTimer = kMuzzleFlashTime;
     return true;
 }
 
@@ -86,7 +223,8 @@ void Weapon::StartReload() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 void Weapon::Update(float dt, bool isMoving, Vector2 mouseDelta) {
-    fireCooldown = fmaxf(0.f, fireCooldown - dt);
+    fireCooldown     = fmaxf(0.f, fireCooldown - dt);
+    muzzleFlashTimer = fmaxf(0.f, muzzleFlashTimer - dt);
 
     // Recoil recovery — smooth exponential decay
     recoilPitch = Lerp(recoilPitch, 0.f, dt * 12.f);
@@ -129,40 +267,29 @@ void Weapon::Update(float dt, bool isMoving, Vector2 mouseDelta) {
             break;
     }
 
-    TickAnimation(isMoving, dt);
-}
-
-void Weapon::TickAnimation(bool isMoving, float dt) {
-    if (!modelLoaded) return;
-
-    // Advance animation at ~30 fps regardless of game FPS
-    animTimer += dt;
-    if (animTimer < 1.f / 30.f) return;
-    animTimer -= 1.f / 30.f;
-
-    switch (action) {
-        case WeaponAction::IDLE:
-            if (isMoving && animWalk && animWalkCount > 0) {
-                frameWalk = (frameWalk + 1) % animWalk[0].frameCount;
-                UpdateModelAnimation(model, animWalk[0], frameWalk);
-            } else if (animIdle && animIdleCount > 0) {
-                frameIdle = (frameIdle + 1) % animIdle[0].frameCount;
-                UpdateModelAnimation(model, animIdle[0], frameIdle);
-            }
-            break;
-        case WeaponAction::FIRING:
-            if (animFire && animFireCount > 0) {
-                frameFire = (frameFire + 1) % animFire[0].frameCount;
-                UpdateModelAnimation(model, animFire[0], frameFire);
-            }
-            break;
-        case WeaponAction::RELOADING:
-            if (animReload && animReloadCount > 0) {
-                frameReload = (frameReload + 1) % animReload[0].frameCount;
-                UpdateModelAnimation(model, animReload[0], frameReload);
-            }
-            break;
-        default: break;
+    // GPU skinning pose update — same approach as enemy walk cycle in Game.cpp.
+    // Never call UpdateModelAnimation (CPU path) on these ripped GLBs — it corrupts memory.
+    //
+    // The rig only has ONE embedded clip ("Scene"), and the separate *_Fire/
+    // *_Reload/*_Walk GLBs all convert with 0 clips — there is no dedicated idle
+    // clip. That single clip's own content IS a reload motion (mag drops out).
+    // Free-running it on a 30fps tick regardless of state (the old behaviour)
+    // made the weapon appear to spontaneously "reload" every ~4.3s (128 frames)
+    // even while just standing still. Now it only advances during an actual
+    // reload, driven directly by reload progress (not a free-running tick) so it
+    // starts/ends exactly with the action; otherwise it holds the static rest
+    // pose primed in LoadAssets.
+    if (skinLoaded && animIdleCount > 0) {
+        ModelAnimation* clip = &animIdle[0];
+        int frame = 0;
+        if (action == WeaponAction::RELOADING) {
+            float t = 1.f - Clamp(reloadTimer / reloadTime, 0.f, 1.f);
+            frame = (int)(t * (clip->frameCount - 1));
+        }
+        if (frame != frameIdle) {
+            frameIdle = frame;
+            UpdateModelAnimationBones(model, *clip, frame);
+        }
     }
 }
 
@@ -171,7 +298,7 @@ void Weapon::TickAnimation(bool isMoving, float dt) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 void Weapon::DrawViewModel(Vector3 camPos, float yaw, float pitch,
-                           float adsAmount, float playerBob) const {
+                           float adsAmount, float playerBob) {
     float yr = DEG2RAD * yaw;
     float pr = DEG2RAD * pitch;
 
@@ -194,15 +321,19 @@ void Weapon::DrawViewModel(Vector3 camPos, float yaw, float pitch,
     };
     Vector3 offset = Vector3Lerp(hipOff, adsOff, adsAmount);
 
-    // Add sway (mouse lag)
-    offset.x += right.x*swayX*0.003f + up.x*swayY*0.003f;
-    offset.y += right.y*swayX*0.003f + up.y*swayY*0.003f + playerBob*0.4f;
-    offset.z += right.z*swayX*0.003f + up.z*swayY*0.003f;
+    // Add sway (mouse lag). The camera itself already bobs (Player::camera.position
+    // includes bobOffset), so playerBob here is a small EXTRA lag on top of that,
+    // not the whole bob — keep both terms subtle. The real AK mesh is much more
+    // detailed than the old procedural cubes, so the same world-space jitter reads
+    // as far more noticeable "shake" on it; toned down from 0.003/0.4 accordingly.
+    offset.x += right.x*swayX*0.0012f + up.x*swayY*0.0012f;
+    offset.y += right.y*swayX*0.0012f + up.y*swayY*0.0012f + playerBob*0.15f;
+    offset.z += right.z*swayX*0.0012f + up.z*swayY*0.0012f;
 
     // Draw enter animation: weapon slides up from below
     if (action == WeaponAction::DRAWING && drawTimer > 0.f) {
-        float t = 1.f - drawTimer / kDrawTime;         // 0 → 1
-        float drop = (1.f - t * t) * 0.25f;            // ease-in drop
+        float t = 1.f - drawTimer / kDrawTime;
+        float drop = (1.f - t * t) * 0.25f;
         offset.x -= up.x * drop;
         offset.y -= up.y * drop;
         offset.z -= up.z * drop;
@@ -210,7 +341,66 @@ void Weapon::DrawViewModel(Vector3 camPos, float yaw, float pitch,
 
     Vector3 pos = Vector3Add(camPos, offset);
 
-    DrawProcedural(pos, yaw, pitch);
+    if (modelLoaded) {
+        // The real AK rig's idle pose is bulkier and slightly canted (authored
+        // hold pose) compared to the procedural gun's tuned hip/ADS offsets
+        // above, so it needs extra clearance at the hip: pushed further out,
+        // lower, and more centred so it isn't cropped by the screen edges.
+        // That clearance blends away toward ADS — aiming should pull the gun
+        // in close and centred (toward the front sight / "по мушке"), not keep
+        // shoving it further from camera.
+        Vector3 hipExtra = { fwd.x*0.22f + up.x*(-0.10f) + right.x*(-0.06f),
+                              fwd.y*0.22f + up.y*(-0.10f) + right.y*(-0.06f),
+                              fwd.z*0.22f + up.z*(-0.10f) + right.z*(-0.06f) };
+        Vector3 adsExtra = { fwd.x*0.08f + up.x*(-0.015f),
+                              fwd.y*0.08f + up.y*(-0.015f),
+                              fwd.z*0.08f + up.z*(-0.015f) };
+        pos = Vector3Add(pos, Vector3Lerp(hipExtra, adsExtra, adsAmount));
+
+        // raylib MatrixMultiply(A,B): A applied first, B applied second to vertex.
+        // Desired order: axis-fix, then scale (mm→m), then rotate, then translate
+        // to world pos. Drawn via DrawMesh() per mesh (not DrawModel/DrawModelEx)
+        // so the junk meshes below can be filtered out.
+        //
+        // matFix: verified via a local-axis probe (temporary debug lines/spheres
+        // along local X/Y/Z vs. camera fwd/right/up) that local Z = forward and
+        // local Y = up already match the camera basis with no correction needed —
+        // but the rig's single embedded animation clip holds the gun canted with
+        // its barrel toward local +Y (near-vertical on screen) even at frame 0, so
+        // this is the clip's authored hold pose, not a coordinate-system bug.
+        // Rotating -90 deg about local X lays the barrel back down toward forward.
+        //
+        // View pitch is folded into that SAME local-X rotation (rather than a
+        // separate matrix) since local X is untouched by the -90 deg fix and
+        // still tracks the camera's right/left axis — so tilting further around
+        // it makes the barrel look up/down together with the camera, the same
+        // way the procedural gun's rlRotatef(-pitch, 1,0,0) already does.
+        Matrix matFix = MatrixRotateX((-90.f - pitch) * DEG2RAD);
+        Matrix matS = MatrixScale(modelScale, modelScale, modelScale);
+        Matrix matR = MatrixRotateY(DEG2RAD * yaw);
+        Matrix matT = MatrixTranslate(pos.x, pos.y, pos.z);
+        model.transform = MatrixMultiply(MatrixMultiply(MatrixMultiply(matFix, matS), matR), matT);
+
+        // Skip the two stray 36-vert gizmo/collision-proxy meshes and the two
+        // corrupted arm/hand meshes (materials 1 and 2 — see LoadAssets comment).
+        // DrawModel() has no per-mesh filter, so draw meshes directly.
+        constexpr int kMinDrawVerts = 200;
+        for (int mi = 0; mi < model.meshCount; mi++) {
+            if (model.meshes[mi].vertexCount < kMinDrawVerts) continue;
+            int mat = model.meshMaterial[mi];
+            if (mat == 1 || mat == 2) continue;  // broken arm/hand geometry
+            DrawMesh(model.meshes[mi], model.materials[mat], model.transform);
+        }
+    } else {
+        DrawProcedural(pos, yaw, pitch);
+    }
+
+    // Muzzle flash — approximate barrel-tip position (forward + a bit up from
+    // the viewmodel anchor). Not pixel-perfect against the mesh's actual barrel
+    // (the rig has no exposed muzzle bone/socket to read), but close enough for
+    // a bright, brief flare; nudge the 0.5f/0.15f offsets if it looks off.
+    Vector3 muzzlePos = Vector3Add(pos, Vector3Add(Vector3Scale(fwd, 0.5f), Vector3Scale(up, 0.15f)));
+    DrawMuzzleFlash(muzzlePos, fwd, right, up);
 }
 
 // Procedural AKS-74U silhouette. Oriented with rlTranslatef/rlRotatef (which use
@@ -245,4 +435,29 @@ void Weapon::DrawProcedural(Vector3 pos, float yawDeg, float pitchDeg) const {
     DrawCube({ 0.f,   0.026f,-0.06f }, 0.008f, 0.018f, 0.028f, darkMet);
 
     rlPopMatrix();
+}
+
+// Procedural muzzle flash — no sprite asset available, so build one from a
+// bright additive core plus a few spikes along +-right/+-up/forward. Additive
+// blending (BLEND_ADDITIVE) makes overlapping bright shapes glow instead of
+// just looking like flat opaque cones.
+void Weapon::DrawMuzzleFlash(Vector3 muzzlePos, Vector3 fwd, Vector3 right, Vector3 up) const {
+    if (muzzleFlashTimer <= 0.f) return;
+
+    float t    = muzzleFlashTimer / kMuzzleFlashTime;  // 1 -> 0 over its short life
+    float s    = 0.05f + 0.05f * t;                    // pop in, shrink out
+    Color core = { 255, 250, 220, 255 };
+    Color glow = { 255, 170, 60, 200 };
+
+    BeginBlendMode(BLEND_ADDITIVE);
+    DrawSphere(muzzlePos, s * 0.45f, core);
+
+    Vector3 spikeDirs[5] = {
+        right, Vector3Negate(right), up, Vector3Negate(up), fwd
+    };
+    for (int i = 0; i < 5; i++) {
+        Vector3 tip = Vector3Add(muzzlePos, Vector3Scale(spikeDirs[i], s));
+        DrawCylinderEx(muzzlePos, tip, s * 0.28f, 0.f, 6, glow);
+    }
+    EndBlendMode();
 }

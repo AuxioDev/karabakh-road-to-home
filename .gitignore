@@ -22,3 +22,13 @@ CMakeUserPresets.json
 # OS junk
 Thumbs.db
 .DS_Store
+
+# Debug screenshots and build/run scratch output
+ss*.png
+weapon*.png
+weapon_debug.txt
+build_out.txt
+build_err.txt
+
+# Runtime-generated user config
+data/config.ini

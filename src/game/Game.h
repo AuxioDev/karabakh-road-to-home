@@ -50,6 +50,17 @@ private:
     Model soldierModel;
     bool  soldierLoaded = false;
 
+    // GPU-skinned walk animation for enemies (avoids the CPU-skinning memory
+    // corruption seen with these ripped GLBs). One shared model → one shared
+    // pose, advanced each frame so patrolling enemies visibly walk.
+    Shader          soldierSkin      = {};
+    bool            soldierSkinOk    = false;
+    ModelAnimation* soldierAnims     = nullptr;
+    int             soldierAnimCount = 0;
+    int             soldierWalkClip  = -1;
+    float           soldierAnimTimer = 0.f;
+    int             soldierAnimFrame = 0;
+
     bool        returnToMenu = false;
     bool        paused       = false;
     bool        dead         = false;
