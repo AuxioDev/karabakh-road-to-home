@@ -21,6 +21,20 @@ static int* BuildAzCodepoints(int& count) {
     return cps;
 }
 
+// Mirrors DrawIndoorSet's local `at()` lambda so particle emitters can be
+// seeded at the same scene-relative points (tea glass, pavement) without
+// duplicating that lambda's scope.
+static Vector3 SceneAt(Vector3 origin, float yawDeg, float fFwd, float fRight, float y) {
+    float   yr    = yawDeg * DEG2RAD;
+    Vector3 fwd   = { sinf(yr), 0.f, cosf(yr) };
+    Vector3 right = { cosf(yr), 0.f, -sinf(yr) };
+    Vector3 p     = origin;
+    p = Vector3Add(p, Vector3Scale(fwd, fFwd));
+    p = Vector3Add(p, Vector3Scale(right, fRight));
+    p.y += y;
+    return p;
+}
+
 Game::Game(int screenW, int screenH, GameConfig* cfg)
     : W(screenW), H(screenH), config(cfg)
 {
@@ -54,6 +68,14 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
         if (concussionShaderOk) {
             concussionTimeLoc   = GetShaderLocation(concussionShader, "time");
             concussionIntensLoc = GetShaderLocation(concussionShader, "intensity");
+        }
+    }
+    if (FileExists("data/shaders/dof.fs")) {
+        dofShader   = LoadShader(nullptr, "data/shaders/dof.fs");
+        dofShaderOk = IsShaderValid(dofShader);
+        if (dofShaderOk) {
+            dofResLoc    = GetShaderLocation(dofShader, "resolution");
+            dofIntensLoc = GetShaderLocation(dofShader, "intensity");
         }
     }
     cutsceneRT   = LoadRenderTexture(W, H);
@@ -185,6 +207,7 @@ Game::~Game() {
     if (soldierTexturesLoaded) for (Texture2D& t : soldierTextures) UnloadTexture(t);
     if (soldierLoaded) UnloadModel(soldierModel);
     if (concussionShaderOk) UnloadShader(concussionShader);
+    if (dofShaderOk)        UnloadShader(dofShader);
     if (cutsceneRTOk)       UnloadRenderTexture(cutsceneRT);
     weapon.UnloadAssets();
 }
@@ -428,6 +451,25 @@ void Game::Update(float dt) {
 
     if (cutscene.IsActive()) {
         cutscene.Update(dt);
+
+        // (Re)seed the atmospheric particle emitters whenever the active
+        // scene changes — steam over the tea glass in the kitchen, rain over
+        // the boulevard. particleSceneId guards against reseeding every
+        // frame while the same scene is still playing.
+        const std::string& sceneNow = cutscene.SceneId();
+        if (sceneNow != particleSceneId) {
+            particleSceneId = sceneNow;
+            if (sceneNow == "act1_kitchen") {
+                Vector3 glass = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 1.0f, 0.f, 0.90f);
+                kitchenSteam.Reset(ParticleKind::STEAM, glass, 24);
+            } else if (sceneNow == "act2_boulevard") {
+                Vector3 area = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 1.0f, 0.f, 0.f);
+                boulevardRain.Reset(ParticleKind::RAIN, area, 220);
+            }
+        }
+        if (sceneNow == "act1_kitchen")       kitchenSteam.Update(dt);
+        else if (sceneNow == "act2_boulevard") boulevardRain.Update(dt);
+
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_SPACE))
             cutscene.Skip();
         if (!cutscene.IsActive()) {
@@ -585,13 +627,6 @@ void Game::Draw() {
 
     if (paused) DrawPauseOverlay();
     if (dead)   DrawDeathScreen();
-
-    // TEMP screenshots: frame 5 (drawing in), 60 (idle), 120 (2s settled)
-    static int _sf = 0;
-    ++_sf;
-    if (_sf ==   5) TakeScreenshot("weapon_f005.png");
-    if (_sf ==  60) TakeScreenshot("weapon_f060.png");
-    if (_sf == 120) TakeScreenshot("weapon_f120.png");
 
     EndDrawing();
 }
@@ -775,7 +810,21 @@ void Game::DrawCutscene() {
     // backbuffer exactly as before.
     bool useConcussion = concussionShaderOk && cutsceneRTOk &&
                           scene == "act4_hospital" && cutscene.Time() < 9.6f;
-    if (useConcussion) BeginTextureMode(cutsceneRT);
+    // Act I's fake DOF (see data/shaders/dof.fs) — the script's opening
+    // "focus on the tea glass" beat, before the TV alarm really takes over.
+    bool useDof = dofShaderOk && cutsceneRTOk &&
+                  scene == "act1_kitchen" && cutscene.Time() < 3.0f;
+    bool useEffect = useConcussion || useDof;
+    if (useEffect) {
+        BeginTextureMode(cutsceneRT);
+        // Render textures aren't auto-cleared between frames — without this
+        // any part of the scene the camera doesn't cover (open space beyond
+        // the geometry, very visible in the kitchen's wide establishing
+        // shot) stays transparent from the *previous* frame's leftover
+        // alpha, letting the real backbuffer clear color bleed through once
+        // composited below instead of showing this scene's own backdrop.
+        ClearBackground({ 44, 50, 60, 255 });
+    }
 
     BeginMode3D(cam);
         if (indoor) DrawIndoorSet(scene, cutscene.Origin(), cutscene.OriginYaw());
@@ -802,6 +851,8 @@ void Game::DrawCutscene() {
                 actor.DrawWithModel(soldierModel, hasTint ? &a.tint : nullptr);
             }
         }
+        if (scene == "act1_kitchen")       kitchenSteam.Draw();
+        else if (scene == "act2_boulevard") boulevardRain.Draw();
     EndMode3D();
     // BeginMode3D re-enables depth testing internally; disable it before the
     // 2D overlay below or the letterbox bars/subtitle get depth-clipped
@@ -809,6 +860,46 @@ void Game::DrawCutscene() {
     // documented for the HUD (see Game::Draw's viewmodel pass comment).
     rlDisableDepthTest();
     EndShaderMode();   // force back to raylib's default shader after the custom skinning shader
+
+    // Effects apply to the 3D world only, never the subtitle/letterbox — the
+    // player must always be able to read the line as written (see the
+    // cursor/text-visibility fix elsewhere in this project's history). So the
+    // RT capture ends here, right after the 3D pass, and gets composited to
+    // the backbuffer immediately; everything below draws straight on top,
+    // crisp and undistorted.
+    if (useEffect) {
+        EndTextureMode();
+        Rectangle src = { 0, 0, (float)W, -(float)H };   // render textures store upside-down
+
+        if (useConcussion) {
+            // Eases in over the first 0.3s, holds, eases out over the last
+            // 1.2s before the "48 hours later" cut — never a hard on/off snap.
+            float t   = cutscene.Time();
+            float in  = Clamp(t / 0.3f, 0.f, 1.f);
+            float out = Clamp((9.4f - t) / 1.2f, 0.f, 1.f);
+            float intensity = fminf(in, out);
+
+            SetShaderValue(concussionShader, concussionTimeLoc, &t, SHADER_UNIFORM_FLOAT);
+            SetShaderValue(concussionShader, concussionIntensLoc, &intensity, SHADER_UNIFORM_FLOAT);
+            BeginShaderMode(concussionShader);
+                DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
+            EndShaderMode();
+        } else {
+            // useDof: eases in over 0.3s, holds, eases out over the last 0.8s
+            // before the TV alarm/dialogue takes over the frame.
+            float t   = cutscene.Time();
+            float in  = Clamp(t / 0.3f, 0.f, 1.f);
+            float out = Clamp((3.0f - t) / 0.8f, 0.f, 1.f);
+            float intensity = fminf(in, out);
+            Vector2 res = { (float)W, (float)H };
+
+            SetShaderValue(dofShader, dofResLoc, &res, SHADER_UNIFORM_VEC2);
+            SetShaderValue(dofShader, dofIntensLoc, &intensity, SHADER_UNIFORM_FLOAT);
+            BeginShaderMode(dofShader);
+                DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
+            EndShaderMode();
+        }
+    }
 
     // Letterbox bars — the usual cinematic framing cue, also doubles as a
     // clear "you're not in control right now" signal.
@@ -871,23 +962,6 @@ void Game::DrawCutscene() {
     DrawTextEx(hf, hint,
                { W - hsz.x - 24.f, H - barH * 0.5f - hsz.y * 0.5f },
                hfs, 1, { 200, 200, 200, 180 });
-
-    if (useConcussion) {
-        EndTextureMode();
-        // Eases in over the first 0.3s, holds, eases out over the last 1.2s
-        // before the "48 hours later" cut — never a hard on/off snap.
-        float t   = cutscene.Time();
-        float in  = Clamp(t / 0.3f, 0.f, 1.f);
-        float out = Clamp((9.4f - t) / 1.2f, 0.f, 1.f);
-        float intensity = fminf(in, out);
-
-        SetShaderValue(concussionShader, concussionTimeLoc, &t, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(concussionShader, concussionIntensLoc, &intensity, SHADER_UNIFORM_FLOAT);
-        Rectangle src = { 0, 0, (float)W, -(float)H };   // render textures store upside-down
-        BeginShaderMode(concussionShader);
-            DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
-        EndShaderMode();
-    }
 
     // Scene-to-scene fade (see Cutscene::FadeAlpha) — drawn last, over
     // everything above, whichever path produced it.

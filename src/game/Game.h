@@ -8,6 +8,7 @@
 #include "game/Enemy.h"
 #include "game/Hud.h"
 #include "game/Cutscene.h"
+#include "game/Particles.h"
 #include <vector>
 #include <string>
 
@@ -102,6 +103,24 @@ private:
     int             concussionIntensLoc  = -1;
     RenderTexture2D cutsceneRT           = {};
     bool            cutsceneRTOk         = false;
+
+    // Act I's fake depth-of-field (see data/shaders/dof.fs) — same RT-detour
+    // pattern as the concussion effect above; shares cutsceneRT since the two
+    // never play at once.
+    Shader dofShader    = {};
+    bool   dofShaderOk  = false;
+    int    dofResLoc    = -1;
+    int    dofIntensLoc = -1;
+
+    // Atmospheric particles the script calls for that nothing else in the
+    // project provides — steam off the tea glass (Act I) and rain over the
+    // boulevard (Act II). (Re)seeded whenever the matching cutscene scene is
+    // (re)loaded — see Update()/DrawCutscene(). particleSceneId tracks which
+    // scene they're currently seeded for so a scene held across many frames
+    // doesn't reseed every tick.
+    ParticleEmitter kitchenSteam;
+    ParticleEmitter boulevardRain;
+    std::string     particleSceneId;
 
     // Dev tool (F1): jump straight to any cutscene for iterating on staging
     // without replaying the whole game up to it — see DrawDebugSceneMenu().

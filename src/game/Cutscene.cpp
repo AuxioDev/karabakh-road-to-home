@@ -228,7 +228,13 @@ void Cutscene::Start() {
 }
 
 void Cutscene::Skip() {
-    active = false;
+    if (!active) return;
+    // Ease into the scene's own fade-out window (see FadeAlpha()) instead of
+    // an abrupt cut straight to whatever's next — camera holds its last key
+    // (GetCamera() falls through to camKeys.back() once t exceeds every key)
+    // while the last ~0.5s plays out normally through Update()/Draw().
+    const float kFadeTime = 0.5f;
+    if (t < duration - kFadeTime) t = duration - kFadeTime;
     Audio::StopVoice();
 }
 
