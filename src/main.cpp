@@ -2,6 +2,7 @@
 #include "core/GameState.h"
 #include "core/GameConfig.h"
 #include "core/ConfigIO.h"
+#include "core/Audio.h"
 #include "menu/Menu.h"
 #include "screens/SettingsScreen.h"
 #include "screens/CreditsScreen.h"
@@ -10,6 +11,7 @@
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     InitWindow(1920, 1080, "Karabakh: The Road Home");
+    Audio::Init();
 
     int monitor = GetCurrentMonitor();
     int W = GetMonitorWidth(monitor);
@@ -95,6 +97,7 @@ int main() {
         ConfigIO::Save("data/config.ini", config);
     }
 
+    Audio::Shutdown();
     CloseWindow();
     return 0;
 }

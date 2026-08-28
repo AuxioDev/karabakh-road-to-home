@@ -1,4 +1,5 @@
 #include "game/Game.h"
+#include "core/Audio.h"
 #include "raymath.h"
 #include <cmath>
 
@@ -61,14 +62,98 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
         soldierSkinOk = IsShaderValid(soldierSkin);
         if (soldierSkinOk) {
             soldierSkin.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(soldierSkin, "boneMatrices");
-            for (int i = 0; i < soldierModel.materialCount; i++) {
-                soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
-                soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = WHITE;
+            for (int i = 0; i < soldierModel.materialCount; i++)
                 soldierModel.materials[i].shader = soldierSkin;
+
+            // Real diffuse textures, extracted from the Hell2025 source project this
+            // rig was ripped from (res/textures/compressed/UniSexGuy*.dds, BC7 —
+            // decoded to PNG offline with Pillow, same idea as the AK's texconv pass
+            // in Weapon.cpp, just a different decoder since these use DX10 BC7 too).
+            static const char* kSoldierTexPaths[5] = {
+                "data/models/textures/Soldier_Body_ALB.png",
+                "data/models/textures/Soldier_Head_ALB.png",
+                "data/models/textures/Soldier_Jeans_ALB.png",
+                "data/models/textures/Soldier_Eyes_ALB.png",
+                "data/models/textures/Soldier_Lashes_ALB.png",
+            };
+            soldierTexturesLoaded = true;
+            for (int i = 0; i < 5; i++) {
+                if (!FileExists(kSoldierTexPaths[i])) { soldierTexturesLoaded = false; continue; }
+                soldierTextures[i] = LoadTexture(kSoldierTexPaths[i]);
+                if (!IsTextureValid(soldierTextures[i])) soldierTexturesLoaded = false;
+            }
+            if (!soldierTexturesLoaded)
+                TraceLog(LOG_WARNING, "SOLDIER: textures missing/invalid, falling back to flat colors");
+
+            // Runtime material index -> soldierTextures[] slot; -1 = flat-color
+            // fallback. NOTE: these indices are the glTF file's own material
+            // order (0 default/Glock, 1 DefaultMaterial, 2 Skin_Body, ... 12
+            // Lower_Teeth — confirmed by parsing Soldier.glb's JSON chunk)
+            // shifted by +1, because raylib's glTF loader prepends its own
+            // synthetic default material at index 0 (confirmed empirically:
+            // soldier_debug.txt dump showed materialCount=14 not 13, and the
+            // Glock mesh — file material 0 — landing on runtime material 1).
+            // Materials 1/2 are the bundled weapon submeshes (Glock body +
+            // its internals/Knife/Shotgun sharing this rig's skeleton) —
+            // Enemy::DrawWithModel skips those meshes outright, so their
+            // mapping here is moot, but kept -1 for safety if that changes.
+            static const int kMatToTexNum[14] = {
+                -1,       // 0 raylib's own synthetic default (unused by any mesh)
+                -1, -1,   // 1 default (Glock), 2 DefaultMaterial (other weapon parts)
+                 0,       // 3 Skin_Body
+                 1,       // 4 Skin_Head
+                 4,       // 5 Eyelash
+                -1,       // 6 Fingernail
+                -1,       // 7 Toenail
+                 3,       // 8 Eye
+                 3,       // 9 Cornea (reuse eye texture)
+                -1,       // 10 Tongue
+                 2,       // 11 Biker_Jeans
+                -1,       // 12 Upper_Teeth
+                -1,       // 13 Lower_Teeth
+            };
+            static const Color kMatFallback[14] = {
+                WHITE,                                           // 0 unused
+                { 60, 62, 58, 255 }, { 60, 62, 58, 255 },        // weapon parts (filtered out anyway)
+                WHITE, WHITE,                                    // body / head (textured)
+                WHITE,                                           // eyelash (textured)
+                { 200, 170, 140, 255 }, { 200, 170, 140, 255 },  // finger/toe nails
+                WHITE, WHITE,                                    // eye / cornea (textured)
+                { 170, 70, 70, 255 },                            // tongue
+                WHITE,                                           // jeans (textured)
+                { 235, 230, 210, 255 }, { 235, 230, 210, 255 },  // upper/lower teeth
+            };
+            for (int i = 0; i < soldierModel.materialCount && i < 14; i++) {
+                int texNum = soldierTexturesLoaded ? kMatToTexNum[i] : -1;
+                if (texNum >= 0) {
+                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = soldierTextures[texNum];
+                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color   = WHITE;
+                } else {
+                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
+                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = kMatFallback[i];
+                }
             }
         }
 
-        soldierAnims = LoadModelAnimations("data/models/Soldier.glb", &soldierAnimCount);
+        // Soldier.glb's own embedded "Scene" clip is static — every bone
+        // (root through fingertips) holds an identical transform on every
+        // frame, so playing it just holds the T-pose/bind pose forever (this
+        // is why enemies/cutscene actors never visibly animated). Real
+        // per-frame motion instead comes from data/models/Soldier_Walk.glb:
+        // Hell2025's res/animations/UnisexGuy_AKS74U_Walk.fbx (a genuine,
+        // separately-authored walk cycle for this same rig) has its keyframes
+        // intact but — being an animation-only export with no mesh — assimp's
+        // glTF exporter never wrote a "skins" array for it, which raylib's
+        // loader requires to resolve animation bones (LoadModelAnimations
+        // silently returns 0 clips without one). Fixed by grafting that FBX's
+        // aiAnimation onto Soldier.fbx's own mesh+skin before re-exporting
+        // (see scratchpad fbxmerge.cpp — not part of the build, offline tool
+        // only), which gives assimp a skinned mesh to hang the skin on.
+        // Falls back to the (static) embedded clip if the file is missing.
+        const char* animPath = FileExists("data/models/Soldier_Walk.glb")
+                              ? "data/models/Soldier_Walk.glb"
+                              : "data/models/Soldier.glb";
+        soldierAnims = LoadModelAnimations(animPath, &soldierAnimCount);
         for (int i = 0; i < soldierAnimCount; i++) {
             if (IsModelAnimationValid(soldierModel, soldierAnims[i])) {
                 soldierWalkClip = i;   // first valid clip = walk cycle
@@ -86,6 +171,7 @@ Game::~Game() {
     if (azFontLoaded) UnloadFont(azFont);
     if (soldierAnims)  UnloadModelAnimations(soldierAnims, soldierAnimCount);
     if (soldierSkinOk) UnloadShader(soldierSkin);
+    if (soldierTexturesLoaded) for (Texture2D& t : soldierTextures) UnloadTexture(t);
     if (soldierLoaded) UnloadModel(soldierModel);
     weapon.UnloadAssets();
 }
@@ -128,8 +214,15 @@ void Game::SpawnEnemies() {
 }
 
 void Game::OnTrigger(const std::string& id) {
-    if (id == "zone_alpha")
+    if (id == "zone_alpha") {
         objective = "PUSH FORWARD";
+    } else if (id == "cutscene_intro") {
+        // Anchored to the level's designed spawn point (not wherever the
+        // player happened to cross the trigger) so the scene composition is
+        // deterministic regardless of how the player walked in.
+        cutscene.Load("intro", level.playerSpawn.position, level.playerSpawn.yawDeg);
+        cutscene.Start();
+    }
 }
 
 void Game::HandleShooting() {
@@ -140,6 +233,16 @@ void Game::HandleShooting() {
     if (weapon.ammo == 0 && !weapon.IsReloading()) weapon.StartReload();
 
     if (wantFire && weapon.TryFire()) {
+        // One-time camera kick per shot. This used to be applied every frame
+        // in Game::Update as `player.pitch += weapon.recoilPitch * dt * 60.f`
+        // while recoilPitch (itself exponentially decaying) stayed above 0.1 —
+        // that re-integrates the whole decay curve into pitch each shot, which
+        // works out to recoilPitch * 60/12 = 5x the intended kick (~14 deg for
+        // a nominal 2.8 deg recoilPitch) with no way back down, so full-auto
+        // fire rocketed the camera to the pitch clamp almost instantly. A
+        // single nudge here is the actual "kick up a bit per shot" effect.
+        player.pitch = Clamp(player.pitch + weapon.recoilPitch, -89.f, 89.f);
+
         Ray ray = { player.camera.position, player.GetForward() };
 
         float closestDist = weapon.range;
@@ -193,7 +296,29 @@ void Game::GoToMenu() {
 }
 
 void Game::Update(float dt) {
+    Audio::UpdateMusic();   // must be pumped every frame regardless of state
     fadeAlpha = Clamp(fadeAlpha + dt * 3.f, 0.f, 1.f);
+
+    // Advance the shared soldier pose (walk cycle) unconditionally — both
+    // patrolling enemies and any cutscene actor below draw with this same
+    // shared-bone Soldier.glb instance, so it must stay posed even while
+    // gameplay itself is frozen for a cutscene.
+    if (soldierSkinOk && soldierWalkClip >= 0) {
+        soldierAnimTimer += dt;
+        if (soldierAnimTimer >= 1.f / 30.f) {
+            soldierAnimTimer -= 1.f / 30.f;
+            ModelAnimation& a = soldierAnims[soldierWalkClip];
+            soldierAnimFrame  = (soldierAnimFrame + 1) % a.frameCount;
+            UpdateModelAnimationBones(soldierModel, a, soldierAnimFrame);
+        }
+    }
+
+    if (cutscene.IsActive()) {
+        cutscene.Update(dt);
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_SPACE))
+            cutscene.Skip();
+        return;
+    }
 
     if (dead) {
         deadFade = Clamp(deadFade + dt * 1.2f, 0.f, 1.f);
@@ -224,26 +349,10 @@ void Game::Update(float dt) {
                      || IsKeyDown(config->keyLeft)    || IsKeyDown(config->keyRight);
     weapon.Update(dt, playerMoving, GetMouseDelta());
 
-    // Apply weapon recoil kick to player pitch
-    if (weapon.recoilPitch > 0.1f) {
-        player.pitch += weapon.recoilPitch * dt * 60.f;
-        player.pitch  = Clamp(player.pitch, -89.f, 89.f);
-    }
-
+    // Recoil's one-time camera kick lives in HandleShooting(), applied exactly
+    // once per shot when TryFire() succeeds — see the comment there.
     HandleShooting();
     UpdateEnemies(dt);
-
-    // Advance the shared soldier walk cycle (GPU skinning) so enemies visibly
-    // stride instead of sliding as statues. One shared pose for all enemies.
-    if (soldierSkinOk && soldierWalkClip >= 0) {
-        soldierAnimTimer += dt;
-        if (soldierAnimTimer >= 1.f / 30.f) {
-            soldierAnimTimer -= 1.f / 30.f;
-            ModelAnimation& a = soldierAnims[soldierWalkClip];
-            soldierAnimFrame  = (soldierAnimFrame + 1) % a.frameCount;
-            UpdateModelAnimationBones(soldierModel, a, soldierAnimFrame);
-        }
-    }
 
     level.CheckTriggers(player.camera.position,
                         [this](const std::string& id){ OnTrigger(id); });
@@ -257,6 +366,12 @@ void Game::Update(float dt) {
 void Game::Draw() {
     BeginDrawing();
     ClearBackground({ 44, 50, 60, 255 });   // overcast sky
+
+    if (cutscene.IsActive()) {
+        DrawCutscene();
+        EndDrawing();
+        return;
+    }
 
     // ── World pass ───────────────────────────────────────────────────────────
     // ADS zooms the world FOV; viewmodel uses a fixed separate FOV below.
@@ -272,6 +387,12 @@ void Game::Draw() {
     EndMode3D();
 
     // ── Viewmodel pass (depth-test disabled so weapon is always on top) ──────
+    // Self-occlusion between the weapon's own overlapping meshes (receiver/mag/
+    // stock etc.) is handled by draw ORDER instead (Weapon::DrawViewModel sorts
+    // its meshes back-to-front each frame) rather than the depth buffer — a
+    // real depth-only clear isn't reachable from here without pulling in raw
+    // GL headers, which clash with raylib.h's own symbol names (Rectangle,
+    // CloseWindow, ShowCursor, ...) on Windows.
     rlDrawRenderBatchActive();   // flush world geometry before changing GL state
 
     Camera3D vmCam = player.camera;
@@ -402,4 +523,60 @@ void Game::DrawPauseOverlay() {
                  W/2 - MeasureText(sub, (int)sfs)/2, H/2 + 26, (int)sfs,
                  { 130, 134, 112, 200 });
     }
+}
+
+void Game::DrawCutscene() {
+    Camera3D cam = cutscene.GetCamera();
+
+    BeginMode3D(cam);
+        level.Draw();
+        // Actors reuse Enemy::DrawWithModel purely for its posing/mesh-
+        // filtering logic (skip the bundled weapon submeshes, apply the
+        // shared skinned Soldier.glb) — this isn't a real Enemy, just a
+        // convenient way to draw the same rig standing still with a neutral
+        // (PATROL) tint instead of the combat-state tints.
+        if (soldierLoaded) {
+            for (const auto& a : cutscene.Actors()) {
+                Enemy actor;
+                actor.position = a.position;
+                actor.yaw      = a.yawDeg;
+                actor.state    = EnemyState::PATROL;
+                actor.DrawWithModel(soldierModel);
+            }
+        }
+    EndMode3D();
+    // BeginMode3D re-enables depth testing internally; disable it before the
+    // 2D overlay below or the letterbox bars/subtitle get depth-clipped
+    // against the 3D pass's depth buffer — the same contamination bug
+    // documented for the HUD (see Game::Draw's viewmodel pass comment).
+    rlDisableDepthTest();
+    EndShaderMode();   // force back to raylib's default shader after the custom skinning shader
+
+    // Letterbox bars — the usual cinematic framing cue, also doubles as a
+    // clear "you're not in control right now" signal.
+    int barH = (int)(H * 0.10f);
+    DrawRectangle(0, 0, W, barH, BLACK);
+    DrawRectangle(0, H - barH, W, barH, BLACK);
+
+    const CutsceneLine* line = cutscene.CurrentLine();
+    if (line) {
+        Font& f = azFontLoaded ? azFont : GetFontDefault();
+        std::string full = line->speaker.empty()
+                          ? line->text
+                          : (line->speaker + ":  " + line->text);
+        float   fs = 24.f;
+        Vector2 sz = MeasureTextEx(f, full.c_str(), fs, 1);
+        float   x  = W * 0.5f - sz.x * 0.5f;
+        float   y  = H - barH - sz.y - 22.f;
+        DrawRectangle((int)(x - 16), (int)(y - 8), (int)(sz.x + 32), (int)(sz.y + 16), { 0, 0, 0, 150 });
+        DrawTextEx(f, full.c_str(), { x, y }, fs, 1, { 230, 224, 200, 255 });
+    }
+
+    const char* hint = "ENTER / ESC  -  SKIP";
+    float       hfs  = 14.f;
+    Font&       hf   = fontLoaded ? warFont : GetFontDefault();
+    Vector2     hsz  = MeasureTextEx(hf, hint, hfs, 1);
+    DrawTextEx(hf, hint,
+               { W - hsz.x - 24.f, H - barH * 0.5f - hsz.y * 0.5f },
+               hfs, 1, { 200, 200, 200, 180 });
 }

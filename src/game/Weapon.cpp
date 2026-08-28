@@ -1,6 +1,8 @@
 #include "game/Weapon.h"
 #include "raymath.h"
 #include "rlgl.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -67,28 +69,63 @@ void Weapon::LoadAssets() {
     }
     skinShader.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(skinShader, "boneMatrices");
 
-    // No texture files ship with this rip (.mtl points at the original author's
-    // absolute disk paths, .fbx has no embedded image data — verified: 0 JPEG/PNG
-    // signatures in the binary). Flat-shade each material by hand instead of a
-    // blanket WHITE. Order matches AKS74U.mtl (same assimp conversion produced the
-    // .glb), where the rig is: skin/glove arms, then AK metal/furniture parts.
-    // If the GLB ends up with a different material count, colors wrap via modulo —
-    // still better than uniform white, never crashes.
+    // No texture files ship with this rip as-is (.mtl points at the original
+    // author's absolute disk paths, .fbx has no embedded image data). The real
+    // ones DO exist though — found in the original "Hell2025" source project
+    // this was ripped from, as BC7-compressed DDS (raylib's DDS loader only
+    // understands DXT1/3/5, not the BC7/DX10 header), so they were converted
+    // offline with Microsoft's texconv (DirectXTex) to plain PNG at 1024x1024
+    // into data/models/textures/. Load them; fall back to a flat-color palette
+    // per material if anything's missing so this never hard-fails.
+    static const char* kAkTexPaths[5] = {
+        "data/models/textures/AKS74U_0_ALB.png",
+        "data/models/textures/AKS74U_1_ALB.png",
+        "data/models/textures/AKS74U_2_ALB.png",
+        "data/models/textures/AKS74U_3_ALB.png",
+        "data/models/textures/AKS74U_4_ALB.png",
+    };
+    akTexturesLoaded = true;
+    for (int i = 0; i < 5; i++) {
+        if (!FileExists(kAkTexPaths[i])) { akTexturesLoaded = false; continue; }
+        akTextures[i] = LoadTexture(kAkTexPaths[i]);
+        if (!IsTextureValid(akTextures[i])) akTexturesLoaded = false;
+    }
+    if (!akTexturesLoaded)
+        TraceLog(LOG_WARNING, "WEAPON: AK textures missing/invalid, falling back to flat colors");
+
+    // Flat-color fallback, kept for materials with no texture (indices 0-3:
+    // the unused default slot plus the broken arm/hand/junk-cube materials,
+    // none of which get drawn anyway — see the mesh filtering below) and for
+    // the whole model if texture loading failed above. Order matches
+    // AKS74U.mtl (same assimp conversion produced the .glb): skin/glove arms,
+    // then AK metal/furniture parts.
     static const Color kMatPalette[] = {
-        { 92, 80, 60, 255 },   // manniquen1_2      — arm/glove
-        { 92, 80, 60, 255 },   // Mat_FemaleArm_Nail2 — hand/glove
-        { 40, 42, 36, 255 },   // DefaultMaterial    — small hardware
-        { 48, 52, 44, 255 },   // AKS74U_3
-        { 40, 40, 36, 255 },   // AKS74U_1
-        { 60, 56, 40, 255 },   // AKS74U_4           — furniture (polymer/wood)
-        { 32, 34, 28, 255 },   // AKS74U_0
-        { 48, 52, 44, 255 },   // AKS74U_2
+        { 92, 80, 60, 255 },   // 0: unused default slot
+        { 92, 80, 60, 255 },   // 1: manniquen1_2      — arm/glove (excluded)
+        { 40, 42, 36, 255 },   // 2: Mat_FemaleArm_Nail2 — hand/glove (excluded)
+        { 48, 52, 44, 255 },   // 3: DefaultMaterial — the 2 junk gizmo cubes (excluded)
+        { 40, 40, 36, 255 },   // 4: AKS74U_3
+        { 60, 56, 40, 255 },   // 5: AKS74U_1
+        { 32, 34, 28, 255 },   // 6: AKS74U_4 — furniture (polymer/wood)
+        { 48, 52, 44, 255 },   // 7: AKS74U_0
+        { 92, 80, 60, 255 },   // 8: AKS74U_2
     };
     constexpr int kMatPaletteCount = sizeof(kMatPalette) / sizeof(kMatPalette[0]);
 
+    // Runtime material index -> akTextures[] slot, empirically confirmed (see
+    // LoadAssets comment further down on mat==1/2 exclusion): -1 = no texture,
+    // use the flat-color fallback instead.
+    static const int kMatToTexNum[9] = { -1, -1, -1, -1, 3, 1, 4, 0, 2 };
+
     for (int i = 0; i < model.materialCount; i++) {
-        model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
-        model.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = kMatPalette[i % kMatPaletteCount];
+        int texNum = (akTexturesLoaded && i < 9) ? kMatToTexNum[i] : -1;
+        if (texNum >= 0) {
+            model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = akTextures[texNum];
+            model.materials[i].maps[MATERIAL_MAP_DIFFUSE].color   = WHITE;
+        } else {
+            model.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
+            model.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = kMatPalette[i % kMatPaletteCount];
+        }
         model.materials[i].shader = skinShader;
     }
 
@@ -187,6 +224,7 @@ void Weapon::UnloadAssets() {
     if (animFire)    UnloadModelAnimations(animFire,   animFireCount);
     if (animReload)  UnloadModelAnimations(animReload, animReloadCount);
     if (animWalk)    UnloadModelAnimations(animWalk,   animWalkCount);
+    if (akTexturesLoaded) for (Texture2D& t : akTextures) UnloadTexture(t);
 }
 
 void Weapon::StartDraw() {
@@ -203,7 +241,9 @@ bool Weapon::TryFire() {
     if (!CanFire()) return false;
     ammo--;
     fireCooldown     = 1.f / fireRate;
-    recoilPitch      = 2.8f;          // degrees, kick upward
+    recoilPitch      = 1.4f;          // degrees, kick upward (visual gun dip; camera
+                                       // gets the SAME value applied once — see
+                                       // Game::HandleShooting, not a per-frame add)
     action           = WeaponAction::FIRING;
     frameFire        = 0;
     muzzleFlashTimer = kMuzzleFlashTime;
@@ -340,6 +380,7 @@ void Weapon::DrawViewModel(Vector3 camPos, float yaw, float pitch,
     }
 
     Vector3 pos = Vector3Add(camPos, offset);
+    Vector3 muzzlePos = pos;  // overwritten below with a precise or approximate point
 
     if (modelLoaded) {
         // The real AK rig's idle pose is bulkier and slightly canted (authored
@@ -384,22 +425,49 @@ void Weapon::DrawViewModel(Vector3 camPos, float yaw, float pitch,
         // Skip the two stray 36-vert gizmo/collision-proxy meshes and the two
         // corrupted arm/hand meshes (materials 1 and 2 — see LoadAssets comment).
         // DrawModel() has no per-mesh filter, so draw meshes directly.
+        //
+        // With depth test off (see Game::Draw), overlapping meshes only look
+        // right if drawn back-to-front — sort each frame by each mesh's world
+        // centroid distance from the camera (cheap: ~11 meshes, one bbox call
+        // each) rather than depending on a fixed loop order.
         constexpr int kMinDrawVerts = 200;
-        for (int mi = 0; mi < model.meshCount; mi++) {
+        struct MeshOrder { int idx; float distSq; };
+        std::array<MeshOrder, 16> order;
+        int orderCount = 0;
+        for (int mi = 0; mi < model.meshCount && orderCount < (int)order.size(); mi++) {
             if (model.meshes[mi].vertexCount < kMinDrawVerts) continue;
             int mat = model.meshMaterial[mi];
             if (mat == 1 || mat == 2) continue;  // broken arm/hand geometry
-            DrawMesh(model.meshes[mi], model.materials[mat], model.transform);
+            BoundingBox mbb = GetMeshBoundingBox(model.meshes[mi]);
+            Vector3 localCenter = { (mbb.min.x+mbb.max.x)*0.5f, (mbb.min.y+mbb.max.y)*0.5f, (mbb.min.z+mbb.max.z)*0.5f };
+            Vector3 worldCenter = Vector3Transform(localCenter, model.transform);
+            order[orderCount++] = { mi, Vector3DistanceSqr(worldCenter, camPos) };
         }
+        std::sort(order.begin(), order.begin() + orderCount,
+                  [](const MeshOrder& a, const MeshOrder& b) { return a.distSq > b.distSq; });
+        for (int i = 0; i < orderCount; i++) {
+            int mi = order[i].idx;
+            DrawMesh(model.meshes[mi], model.materials[model.meshMaterial[mi]], model.transform);
+        }
+
+        // Muzzle tip, read from the actual mesh geometry instead of guessed: the
+        // small mat=6 (AKS74U_4) sub-mesh — front sight / gas block area — has a
+        // bounding box of roughly X[-1.3,1.3] Y[3.5,6.3] Z[31.6,40.2] in local
+        // (pre-transform) units (see the per-mesh bbox dump used earlier to find
+        // the broken arm meshes). Z=40.2 is its forward-most edge, i.e. closest
+        // to the muzzle end of the barrel. Transformed through the SAME matrix
+        // as the mesh itself, so it tracks pitch/sway/ADS/draw-in exactly.
+        Vector3 localMuzzle = { 0.f, 4.9f, 40.2f };
+        muzzlePos = Vector3Transform(localMuzzle, model.transform);
     } else {
         DrawProcedural(pos, yaw, pitch);
+        // Procedural gun: front sight cube is at local (0, 0.026, 0.45) scaled by
+        // 1.3 (see DrawProcedural), and its rotation matches fwd/right/up exactly
+        // (same yaw+pitch composition), so no matrix needed — just project the
+        // local offset onto the camera basis.
+        muzzlePos = Vector3Add(pos, Vector3Add(Vector3Scale(fwd, 0.47f*1.3f), Vector3Scale(up, 0.026f*1.3f)));
     }
 
-    // Muzzle flash — approximate barrel-tip position (forward + a bit up from
-    // the viewmodel anchor). Not pixel-perfect against the mesh's actual barrel
-    // (the rig has no exposed muzzle bone/socket to read), but close enough for
-    // a bright, brief flare; nudge the 0.5f/0.15f offsets if it looks off.
-    Vector3 muzzlePos = Vector3Add(pos, Vector3Add(Vector3Scale(fwd, 0.5f), Vector3Scale(up, 0.15f)));
     DrawMuzzleFlash(muzzlePos, fwd, right, up);
 }
 

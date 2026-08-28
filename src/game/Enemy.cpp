@@ -138,25 +138,44 @@ void Enemy::TakeDamage(float dmg) {
 }
 
 void Enemy::DrawWithModel(const Model& m) const {
+    Model& model = const_cast<Model&>(m);
+
+    Vector3 drawPos;
+    Matrix  matRot;
+    Color   tint;
     if (state == EnemyState::DEAD) {
-        // Lay flat: rotate 90° around X so the model lies on the ground
-        DrawModelEx(const_cast<Model&>(m),
-                    { position.x, position.y + 0.15f, position.z },
-                    { 1.f, 0.f, 0.f }, 90.f,
-                    { kSoldierScale, kSoldierScale, kSoldierScale },
-                    { 60, 60, 60, 180 });
-        return;
+        // Lay flat: rotate 90° around X so the model lies on the ground.
+        drawPos = { position.x, position.y + 0.15f, position.z };
+        matRot  = MatrixRotate({ 1.f, 0.f, 0.f }, 90.f * DEG2RAD);
+        tint    = { 60, 60, 60, 180 };
+    } else {
+        // Rotate model to face enemy yaw. Soldier model is exported facing +Z,
+        // so we rotate around Y by (yaw + 180°) to align with our convention.
+        drawPos = position;
+        matRot  = MatrixRotate({ 0.f, 1.f, 0.f }, (yaw + 180.f) * DEG2RAD);
+        tint    = (state == EnemyState::ATTACK) ? Color{ 200, 180, 160, 255 }
+                : (state == EnemyState::ALERT)  ? Color{ 210, 195, 170, 255 }
+                :                                  Color{ 220, 210, 185, 255 };
     }
 
-    Color tint = (state == EnemyState::ATTACK) ? Color{ 200, 180, 160, 255 }
-               : (state == EnemyState::ALERT)  ? Color{ 210, 195, 170, 255 }
-               :                                  Color{ 220, 210, 185, 255 };
+    Matrix matScale = MatrixScale(kSoldierScale, kSoldierScale, kSoldierScale);
+    Matrix matTrans = MatrixTranslate(drawPos.x, drawPos.y, drawPos.z);
+    Matrix transform = MatrixMultiply(model.transform,
+                        MatrixMultiply(MatrixMultiply(matScale, matRot), matTrans));
 
-    // Rotate model to face enemy yaw. Soldier model is exported facing +Z,
-    // so we rotate around Y by (yaw + 180°) to align with our convention.
-    DrawModelEx(const_cast<Model&>(m),
-                position,
-                { 0.f, 1.f, 0.f }, yaw + 180.f,
-                { kSoldierScale, kSoldierScale, kSoldierScale },
-                tint);
+    // Draw mesh-by-mesh (mirrors what DrawModelEx does internally) instead of
+    // one DrawModelEx call, so the weapon submeshes bundled into this rig
+    // (materials 1 "default"/Glock and 2 "DefaultMaterial"/Knife+Shotgun+
+    // Glock-internals — see Soldier.glb's material list) can be skipped: an
+    // NPC isn't necessarily holding every weapon variant baked into the
+    // shared skeleton. Indices are +1 vs. the glTF file's own material order
+    // because raylib's loader prepends its own synthetic default material at
+    // index 0 (confirmed via soldier_debug.txt — see Game.cpp's comment).
+    for (int i = 0; i < model.meshCount; i++) {
+        int mat = model.meshMaterial[i];
+        if (mat == 1 || mat == 2) continue;
+        Material material = model.materials[mat];
+        material.maps[MATERIAL_MAP_DIFFUSE].color = tint;
+        DrawMesh(model.meshes[i], material, transform);
+    }
 }

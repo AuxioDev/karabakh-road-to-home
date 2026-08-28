@@ -54,6 +54,13 @@ struct Weapon {
     bool   skinLoaded  = false;
     int    animFrame   = 0;
 
+    // Real AK textures (converted offline from the original rip's BC7 DDS —
+    // raylib's DDS loader only handles DXT1/3/5 — via texconv to plain PNG;
+    // see data/models/textures/). One diffuse texture per AKS74U_0..4 material
+    // group; LoadAssets maps runtime material indices onto these.
+    Texture2D akTextures[5]  = {};
+    bool      akTexturesLoaded = false;
+
     // Each array holds one ModelAnimation loaded from a separate animation file.
     ModelAnimation* animIdle      = nullptr; int animIdleCount   = 0; int frameIdle   = 0;
     ModelAnimation* animFire      = nullptr; int animFireCount   = 0; int frameFire   = 0;
@@ -67,7 +74,10 @@ struct Weapon {
     // isMoving: drives walk animation. mouseDelta: drives sway.
     void Update(float dt, bool isMoving, Vector2 mouseDelta);
 
-    // Must be called inside BeginMode3D / EndMode3D with rlDisableDepthTest active.
+    // Must be called inside BeginMode3D / EndMode3D with rlDisableDepthTest
+    // active. With depth test off, the real model's meshes self-sort by
+    // drawing back-to-front each frame (computed in here) instead of relying
+    // on the depth buffer, so overlapping parts don't show through each other.
     void DrawViewModel(Vector3 camPos, float yaw, float pitch,
                        float adsAmount, float playerBob);
 

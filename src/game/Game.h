@@ -7,6 +7,7 @@
 #include "game/Weapon.h"
 #include "game/Enemy.h"
 #include "game/Hud.h"
+#include "game/Cutscene.h"
 #include <vector>
 #include <string>
 
@@ -29,6 +30,7 @@ private:
     void SpawnEnemies();
     void DrawPauseOverlay();
     void DrawDeathScreen();
+    void DrawCutscene();
     void GoToMenu();    // cleanly exit play state back to the main menu
 
     int         W, H;
@@ -44,6 +46,7 @@ private:
     Weapon             weapon;
     std::vector<Enemy> enemies;
     Hud                hud;
+    Cutscene           cutscene;
 
     // Shared soldier model rendered for all enemies.
     // Replace Soldier.fbx with Soldier.glb (GLTF) for Raylib to load it.
@@ -60,6 +63,13 @@ private:
     int             soldierWalkClip  = -1;
     float           soldierAnimTimer = 0.f;
     int             soldierAnimFrame = 0;
+
+    // Real UniSexGuy diffuse textures (same offline BC7-DDS-to-PNG conversion
+    // as the AK's — see Weapon.cpp — sourced from the Hell2025 rip this rig
+    // came from). One texture per body-part material group; see LoadAssets-
+    // style wiring in the constructor for the material-index -> slot mapping.
+    Texture2D soldierTextures[5]      = {};
+    bool      soldierTexturesLoaded   = false;
 
     bool        returnToMenu = false;
     bool        paused       = false;
