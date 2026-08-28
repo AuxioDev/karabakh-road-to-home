@@ -58,6 +58,7 @@ private:
     void DrawPauseOverlay();
     void DrawDeathScreen();
     void DrawCutscene();
+    void DrawDebugSceneMenu();
     void GoToMenu();    // cleanly exit play state back to the main menu
 
     // Called the instant a narrative-chain cutscene finishes (see Update()).
@@ -91,6 +92,23 @@ private:
     NarrativeStage narrativeStage        = NarrativeStage::KITCHEN;
     bool           needsStorySignature   = false;
     bool           needsStoryEpilogue    = false;
+
+    // Act IV's concussion post-effect (double vision/inversion — see
+    // data/shaders/concussion.fs) and the render texture every cutscene now
+    // routes through so that shader has a whole rendered frame to distort.
+    Shader          concussionShader     = {};
+    bool            concussionShaderOk   = false;
+    int             concussionTimeLoc    = -1;
+    int             concussionIntensLoc  = -1;
+    RenderTexture2D cutsceneRT           = {};
+    bool            cutsceneRTOk         = false;
+
+    // Dev tool (F1): jump straight to any cutscene for iterating on staging
+    // without replaying the whole game up to it — see DrawDebugSceneMenu().
+    // Bypasses NarrativeStage entirely; AdvanceNarrative() is skipped for a
+    // scene opened this way so it can't scramble the real chain's state.
+    bool debugMenuOpen     = false;
+    bool debugCutsceneMode = false;
 
     // Shared soldier model rendered for all enemies.
     // Replace Soldier.fbx with Soldier.glb (GLTF) for Raylib to load it.

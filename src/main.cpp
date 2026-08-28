@@ -8,6 +8,7 @@
 #include "screens/CreditsScreen.h"
 #include "story/Story.h"
 #include "game/Game.h"
+#include <cmath>
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
@@ -37,7 +38,13 @@ int main() {
         Game           game(W, H, &config);
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
-            float dt = GetFrameTime();
+            // raylib measures GetFrameTime() from the *previous* EndDrawing()
+            // call, and CORE.Time.previous is stamped at InitWindow() — so
+            // the very first frame's dt covers Game's entire (multi-second,
+            // asset-heavy) constructor above, not one frame. Every fade/
+            // animation keyed on dt would otherwise jump straight to its end
+            // state on frame 1 (menu fade-in, cutscene FadeAlpha, ...).
+            float dt = fminf(GetFrameTime(), 1.f / 20.f);
 
             switch (state) {
 

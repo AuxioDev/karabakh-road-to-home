@@ -17,6 +17,16 @@ struct CutsceneLine {
     std::string voicePath;   // data/audio/voice/*.wav; empty = subtitle only, no clip yet
 };
 
+// A time-windowed camera jitter — small/high-frequency for a handheld "grab"
+// moment (Elshan's monologue), large/violent for an explosion (the truck
+// ambush). Applied on top of the lerped camKeys in GetCamera(), not a
+// replacement for them.
+struct CutsceneShake {
+    float startTime, endTime;
+    float amplitude;   // world units
+    float frequency;   // wobble speed, roughly Hz
+};
+
 // A scripted actor visible during the cutscene. Cutscene only tracks where it
 // should stand and face — Game draws it with the already-loaded/textured
 // Soldier model (see Game::soldierModel), same as it draws enemies. There is
@@ -47,7 +57,13 @@ public:
     void Update(float dt);
 
     bool     IsActive() const { return active; }
+    float    Time()     const { return t; }
     Camera3D GetCamera() const;
+
+    // 0..1, 1 = fully black. Ramps in over the first/last ~0.5s of the scene
+    // so cuts between narrative-chain scenes fade rather than hard-jump —
+    // driven purely by `t`, so it needs no separate timer of its own.
+    float FadeAlpha() const;
 
     const std::string& SceneId()   const { return sceneId; }
     Vector3             Origin()   const { return sceneOrigin; }
@@ -69,6 +85,7 @@ private:
     std::vector<CutsceneCamKey>  camKeys;
     std::vector<CutsceneLine>    lines;
     std::vector<CutsceneActor>   actors;
+    std::vector<CutsceneShake>   shakes;
 
     int playingLineIdx = -1;   // index of the line whose voice clip was already started
 };

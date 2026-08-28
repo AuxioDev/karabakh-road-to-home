@@ -48,6 +48,17 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
         }
     }
 
+    if (FileExists("data/shaders/concussion.fs")) {
+        concussionShader = LoadShader(nullptr, "data/shaders/concussion.fs");
+        concussionShaderOk = IsShaderValid(concussionShader);
+        if (concussionShaderOk) {
+            concussionTimeLoc   = GetShaderLocation(concussionShader, "time");
+            concussionIntensLoc = GetShaderLocation(concussionShader, "intensity");
+        }
+    }
+    cutsceneRT   = LoadRenderTexture(W, H);
+    cutsceneRTOk = (cutsceneRT.id != 0);
+
     if (FileExists("data/models/Soldier.glb")) {
         soldierModel  = LoadModel("data/models/Soldier.glb");
         soldierLoaded = (soldierModel.meshCount > 0);
@@ -173,6 +184,8 @@ Game::~Game() {
     if (soldierSkinOk) UnloadShader(soldierSkin);
     if (soldierTexturesLoaded) for (Texture2D& t : soldierTextures) UnloadTexture(t);
     if (soldierLoaded) UnloadModel(soldierModel);
+    if (concussionShaderOk) UnloadShader(concussionShader);
+    if (cutsceneRTOk)       UnloadRenderTexture(cutsceneRT);
     weapon.UnloadAssets();
 }
 
@@ -375,6 +388,28 @@ void Game::GoToMenu() {
 
 void Game::Update(float dt) {
     Audio::UpdateMusic();   // must be pumped every frame regardless of state
+
+    if (IsKeyPressed(KEY_F1)) debugMenuOpen = !debugMenuOpen;
+    if (debugMenuOpen) {
+        static const char* kSceneIds[7] = {
+            "act1_kitchen", "act2_livingroom", "act2_boulevard", "act3_truck",
+            "togrul_death", "act4_hospital",   "act5_reunion",
+        };
+        for (int i = 0; i < 7; i++) {
+            if (IsKeyPressed(KEY_ONE + i)) {
+                Vector3 origin = player.camera.position;
+                origin.y = level.HeightAt(origin.x, origin.z);
+                cutscene.Load(kSceneIds[i], origin, player.yaw);
+                cutscene.Start();
+                debugCutsceneMode = true;
+                debugMenuOpen     = false;
+                break;
+            }
+        }
+        if (IsKeyPressed(KEY_ESCAPE)) debugMenuOpen = false;
+        return;
+    }
+
     fadeAlpha = Clamp(fadeAlpha + dt * 3.f, 0.f, 1.f);
 
     // Advance the shared soldier pose (walk cycle) unconditionally — both
@@ -395,7 +430,12 @@ void Game::Update(float dt) {
         cutscene.Update(dt);
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_SPACE))
             cutscene.Skip();
-        if (!cutscene.IsActive()) AdvanceNarrative();   // just ended (or was skipped) this frame
+        if (!cutscene.IsActive()) {
+            // A debug-menu jump (F1) shouldn't feed into the real chain —
+            // it can fire scenes wildly out of NarrativeStage order.
+            if (debugCutsceneMode) debugCutsceneMode = false;
+            else                   AdvanceNarrative();
+        }
         return;
     }
 
@@ -457,6 +497,12 @@ void Game::Update(float dt) {
 void Game::Draw() {
     BeginDrawing();
     ClearBackground({ 44, 50, 60, 255 });   // overcast sky
+
+    if (debugMenuOpen) {
+        DrawDebugSceneMenu();
+        EndDrawing();
+        return;
+    }
 
     // Same hand-off guard as Update(): nothing meaningful to draw while
     // waiting one frame for main.cpp to switch to GameState::STORY.
@@ -696,10 +742,40 @@ void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float origi
     }
 }
 
+void Game::DrawDebugSceneMenu() {
+    DrawRectangle(0, 0, W, H, { 0, 0, 0, 210 });
+
+    const char* title = "DEBUG: JUMP TO CUTSCENE  (F1 / ESC to close)";
+    Font&       tf     = fontLoaded ? warFont : GetFontDefault();
+    float       tfs     = 22.f;
+    Vector2     tsz     = MeasureTextEx(tf, title, tfs, 1);
+    DrawTextEx(tf, title, { W * 0.5f - tsz.x * 0.5f, H * 0.28f }, tfs, 1, { 210, 185, 118, 255 });
+
+    static const char* kLabels[7] = {
+        "1 - act1_kitchen",  "2 - act2_livingroom", "3 - act2_boulevard", "4 - act3_truck",
+        "5 - togrul_death",  "6 - act4_hospital",   "7 - act5_reunion",
+    };
+    float fs = 20.f, y = H * 0.28f + 50.f;
+    for (const char* label : kLabels) {
+        Vector2 sz = MeasureTextEx(tf, label, fs, 1);
+        DrawTextEx(tf, label, { W * 0.5f - sz.x * 0.5f, y }, fs, 1, { 220, 210, 195, 230 });
+        y += fs + 12.f;
+    }
+}
+
 void Game::DrawCutscene() {
     Camera3D cam = cutscene.GetCamera();
     const std::string& scene = cutscene.SceneId();
     bool indoor = (scene != "togrul_death");   // battlefield scenes keep the terrain
+
+    // Act IV's concussion effect (double vision/inversion — see data/shaders/
+    // concussion.fs) needs the whole frame as a texture to distort, so only
+    // this scene, only during its surgery-line window, detours through a
+    // render texture; every other scene keeps drawing straight to the
+    // backbuffer exactly as before.
+    bool useConcussion = concussionShaderOk && cutsceneRTOk &&
+                          scene == "act4_hospital" && cutscene.Time() < 9.6f;
+    if (useConcussion) BeginTextureMode(cutsceneRT);
 
     BeginMode3D(cam);
         if (indoor) DrawIndoorSet(scene, cutscene.Origin(), cutscene.OriginYaw());
@@ -795,4 +871,27 @@ void Game::DrawCutscene() {
     DrawTextEx(hf, hint,
                { W - hsz.x - 24.f, H - barH * 0.5f - hsz.y * 0.5f },
                hfs, 1, { 200, 200, 200, 180 });
+
+    if (useConcussion) {
+        EndTextureMode();
+        // Eases in over the first 0.3s, holds, eases out over the last 1.2s
+        // before the "48 hours later" cut — never a hard on/off snap.
+        float t   = cutscene.Time();
+        float in  = Clamp(t / 0.3f, 0.f, 1.f);
+        float out = Clamp((9.4f - t) / 1.2f, 0.f, 1.f);
+        float intensity = fminf(in, out);
+
+        SetShaderValue(concussionShader, concussionTimeLoc, &t, SHADER_UNIFORM_FLOAT);
+        SetShaderValue(concussionShader, concussionIntensLoc, &intensity, SHADER_UNIFORM_FLOAT);
+        Rectangle src = { 0, 0, (float)W, -(float)H };   // render textures store upside-down
+        BeginShaderMode(concussionShader);
+            DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
+        EndShaderMode();
+    }
+
+    // Scene-to-scene fade (see Cutscene::FadeAlpha) — drawn last, over
+    // everything above, whichever path produced it.
+    float fade = cutscene.FadeAlpha();
+    if (fade > 0.001f)
+        DrawRectangle(0, 0, W, H, { 0, 0, 0, (unsigned char)(255.f * fade) });
 }
