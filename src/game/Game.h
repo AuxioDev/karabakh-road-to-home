@@ -45,6 +45,7 @@ public:
 private:
     enum class NarrativeStage {
         KITCHEN, AWAIT_SIGNATURE, LIVINGROOM, BOULEVARD,   // Acts I-II
+        TRUCK,                                              // Act III — convoy/ambush
         BATTLE,                                             // Act III — real gameplay
         HOSPITAL, REUNION, AWAIT_EPILOGUE,                  // Acts IV-V
         DONE

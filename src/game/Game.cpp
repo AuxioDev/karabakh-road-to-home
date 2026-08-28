@@ -225,6 +225,11 @@ void Game::AdvanceNarrative() {
             cutscene.Start();
             break;
         case NarrativeStage::BOULEVARD:
+            narrativeStage = NarrativeStage::TRUCK;
+            cutscene.Load("act3_truck", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::TRUCK:
             // Script: "ПЕРЕХОД В ГЕЙМПЛЕЙ" — hand control to the player.
             narrativeStage = NarrativeStage::BATTLE;
             break;
@@ -247,6 +252,7 @@ void Game::ContinueAfterSignature() {
     narrativeStage       = NarrativeStage::LIVINGROOM;
     cutscene.Load("act2_livingroom", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
+    DisableCursor();   // back to cutscenes/gameplay — undoes Story's EnableCursor()
 }
 
 void Game::OpenOutroNarrative() {
@@ -663,6 +669,13 @@ void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float origi
         box(2.9f, 0.f, 1.05f, 0.06f, 0.06f, 5.2f, rail);                     // rail top
         box(-0.5f, -3.2f, 1.6f, 0.08f, 3.2f, 0.08f, { 30, 30, 32, 255 });    // lamp post
         DrawSphere(at(-0.5f, -3.2f, 3.25f), 0.16f, { 235, 220, 160, 230 });  // lamp glow
+    } else if (sceneId == "act3_truck") {
+        Color bed = { 26, 24, 22, 255 }, rail = { 20, 18, 16, 255 }, canvas = { 34, 30, 26, 255 };
+        box(1.0f, 0.f, -0.05f, 3.2f, 0.1f, 5.5f, bed);                       // truck bed floor
+        box(1.0f, -1.6f, 0.5f, 0.1f, 1.0f, 5.5f, rail);                      // left side rail
+        box(1.0f,  1.6f, 0.5f, 0.1f, 1.0f, 5.5f, rail);                      // right side rail
+        box(-1.7f, 0.f, 0.9f, 0.1f, 1.8f, 3.2f, rail);                       // cab back wall
+        box(1.0f, 0.f, 1.7f, 3.2f, 0.06f, 5.5f, canvas);                     // canvas roof (brezent)
     } else if (sceneId == "act4_hospital") {
         Color wall = { 30, 12, 10, 255 }, floor = { 20, 9, 8, 255 }, table = { 60, 60, 62, 255 };
         box(1.4f, 0.f, -0.05f, 6.f, 0.1f, 5.f, floor);

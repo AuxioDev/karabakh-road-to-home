@@ -55,13 +55,13 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         // until then.
         lines = {
             { 0.2f, 1.8f, "",       "Fərid dizi üstə Toğrulun yanına yıxılır.", "" },
-            { 1.4f, 3.0f, "FƏRİD",  "Toğrul! Qardaş! Yox, eşidirsən, olmaz! Sanitar! Elşən!", "" },
-            { 4.5f, 3.2f, "FƏRİD",  "Toğrul, mənə bax, evdə anan var, avtoservisin... Gözlərini yumma!!", "" },
-            { 7.8f, 1.8f, "",       "Vasif Dayı Fəridi çiynindən tutub bədəndən aralı çəkir.", "" },
-            { 9.6f, 4.0f, "",       "Müharibənin bütün romantikası yox olur. Yalnız borc qalır.", "" },
+            { 1.4f, 3.6f, "FƏRİD",  "Toğrul! Qardaş! Yox, eşidirsən, olmaz! Sanitar! Elşən! Buraya, tez, ona dəydi!", "" },
+            { 5.2f, 3.4f, "FƏRİD",  "Toğrul, mənə bax, evdə anan var, avtoservisin... Gözlərini yumma!!", "" },
+            { 8.8f, 2.0f, "",       "Vasif Dayı Fəridi çiynindən tutub bədəndən aralı çəkir.", "" },
+            { 11.0f, 4.5f, "",      "Müharibənin bütün romantikası yox olur. Yalnız borc qalır.", "" },
         };
 
-        duration = 13.5f;
+        duration = 15.5f;
     }
 
     // ── Act I: Fəridin mətbəxi, 27 sentyabr səhər 06:15 ─────────────────────
@@ -75,15 +75,16 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
 
         camKeys = {
             { 0.0f, at(-0.6f, -1.6f, 1.55f), look },
-            { 6.0f, at( 0.6f, -0.4f, 1.55f), look },
-            { 11.5f, at( 0.6f, -0.4f, 1.55f), look },
+            { 9.0f, at( 0.6f, -0.4f, 1.55f), look },
+            { 21.5f, at( 0.6f, -0.4f, 1.55f), look },
         };
         lines = {
-            { 0.2f, 3.4f, "TV DİKTOR", "Diqqət! Diqqət! Azərbaycan Respublikası Müdafiə Nazirliyinin təcili bəyanatı! Ermənistan silahlı qüvvələri bütün cəbhə xətti boyunca atəş açdı...", "" },
-            { 3.8f, 3.5f, "ANA",       "Fərid... Eşidirsən? Yenə Tərtəri, yenə Ağdamı atəşə tuturlar... Zəng elə əmin oğluna! Aman Allah, yenə müharibə?..", "" },
-            { 7.6f, 3.6f, "FƏRİD",     "Ana, mən həyətə. Oğlanlar qrupda yazır, hamısı bağçada yığışır. Tez xəbər bilib qayıdaram. Telefon yanımdadır, narahat olma!", "" },
+            { 0.2f,  8.0f, "TV DİKTOR", "Diqqət! Diqqət! Azərbaycan Respublikası Müdafiə Nazirliyinin təcili bəyanatı! Bu gün səhər, təxminən saat 06:00-da, Ermənistan silahlı qüvvələri bütün cəbhə xətti boyunca ordumuzun mövqelərini və dinc əhalinin yaşayış məntəqələrini intensiv atəşə tutdu... Ordumuz bütün cəbhə xətti boyunca ildırım sürətli əks-hücum əməliyyatına başladı!", "" },
+            { 8.4f,  5.0f, "ANA",       "Fərid... Eşidirsən? Yenə Tərtəri, yenə Ağdamı atəşə tuturlar... Zəng elə əmin oğluna, bil görək nə olur! Aman Allah, yenə müharibə?..", "" },
+            { 13.6f, 5.0f, "FƏRİD",     "Ana, mən həyətə. Oğlanlar qrupda yazır, hamısı bağçada yığışır. Tez xəbər bilib qayıdaram. Telefon yanımdadır, narahat olma!", "" },
+            { 18.8f, 2.5f, "",          "Qapının gurultusu. Pilləkənlərlə aşağı qaçan addımlar.", "" },
         };
-        duration = 11.5f;
+        duration = 21.5f;
     }
 
     // ── Act II: qonaq otağı, axşam 19:30 ─────────────────────────────────────
@@ -97,15 +98,15 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
 
         camKeys = {
             { 0.0f, at(0.3f, 1.8f, 1.5f), look },
-            { 5.0f, at(0.9f, 0.6f, 1.4f), look },
-            { 10.5f, at(0.9f, 0.6f, 1.4f), look },
+            { 8.5f, at(0.9f, 0.6f, 1.4f), look },
+            { 18.2f, at(0.9f, 0.6f, 1.4f), look },
         };
         lines = {
-            { 0.2f, 4.4f, "ANA",   "Səhər mənə yalan dedin... Fərid, sən iyirmi bir yaşındasan! Avtomatı ancaq şəkillərdə görmüsən. Sənin baban Şuşadakı evini bir daha görmədən dünyasını dəyişdi. İndi sən də orda qalmaq istəyirsən?", "" },
-            { 4.8f, 4.4f, "FƏRİD", "Ana, mənə bax. Otuz ildir bizə \"qaçqın\" deyirlər. Mən atam üçün gedirəm, sənin üçün. Xeyir-dua ver mənə. Oğlun öz torpağına qayıdır.", "" },
-            { 9.4f, 1.0f, "",      "Ana susur, oğlunun alnından öpür.", "" },
+            { 0.2f, 8.0f, "ANA",   "Səhər mənə yalan dedin... Dedin ki, oğlanların yanına gedirsən. Sən isə o növbədə dayanmışdın. Fərid, sən iyirmi bir yaşındasan! Avtomatı ancaq şəkillərdə görmüsən. Mənim atam, sənin baban qaçqın düşərgəsində, Şuşadakı evini bir daha görmədən dünyasını dəyişdi. İndi sən də orda qalmaq istəyirsən?", "" },
+            { 8.4f, 7.0f, "FƏRİD", "Ana, mənə bax. Otuz il. Otuz ildir bizə \"qaçqın\" deyirlər. Atam bu yara ilə dünyasını dəyişdi. Əgər mən getməsəm, həyət yoldaşlarım getməsə — bəs kim? Evimizi bizə kim qaytaracaq? Mən atam üçün gedirəm. Sənin üçün. Xeyir-dua ver mənə. Oğlun öz torpağına qayıdır.", "" },
+            { 15.6f, 2.4f, "",     "Ana susur. Yaylığını endirir, oğlunun alnından öpür və köhnə bir dua pıçıldayır.", "" },
         };
-        duration = 10.4f;
+        duration = 18.2f;
     }
 
     // ── Act II: Bakı bulvarı, gecə 23:45 ─────────────────────────────────────
@@ -116,15 +117,39 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
 
         camKeys = {
             { 0.0f, at(-0.5f, -1.8f, 1.6f), look },
-            { 5.5f, at( 0.4f, -0.5f, 1.55f), look },
-            { 11.0f, at( 0.4f, -0.5f, 1.55f), look },
+            { 7.0f, at( 0.4f, -0.5f, 1.55f), look },
+            { 15.0f, at( 0.4f, -0.5f, 1.55f), look },
         };
         lines = {
-            { 0.2f, 3.6f, "LEYLA", "Ağlamayacam, qalmağını da xahiş etməyəcəm. Bilirəm ki, vətənin döyüşərkən sən kafelərdə otura bilməzsən. Amma mənə bir şey söz ver...", "" },
-            { 4.0f, 4.2f, "LEYLA", "Bronjiletin altında gəzdir. Ürəyinin üstündə. O orda olduqca — sən sağsan, mən də səni burda gözləyəcəm. Onu mənə özün qaytaracaqsan. Eşidirsən? Özün!", "" },
-            { 8.4f, 2.4f, "",      "Fərid üzüyü ovcunda sıxır. Zülmət.", "" },
+            { 0.2f, 5.5f, "LEYLA", "Ağlamayacam, qalmağını da xahiş etməyəcəm. Bilirəm ki, vətənin döyüşərkən sən kafelərdə otura bilməzsən. Amma mənə bir şey söz ver...", "" },
+            { 6.0f, 6.5f, "LEYLA", "Bronjiletin altında gəzdir. Ürəyinin üstündə. O orda olduqca — sən sağsan, mən də səni burda gözləyəcəm. Onu mənə özün qaytaracaqsan. Eşidirsən? Özün!", "" },
+            { 12.8f, 2.2f, "",     "Fərid üzüyü ovcunda sıxır. Bulvarın səsi qulaqda ürək döyüntüsünə qarışıb kəsilir. Zülmət.", "" },
         };
-        duration = 10.8f;
+        duration = 15.0f;
+    }
+
+    // ── Act III: KAMAZ-ın kuzovu, gecə 03:30 ─────────────────────────────────
+    if (id == "act3_truck") {
+        Vector3 togrulPos = at(1.5f, -0.9f, 0.f);
+        Vector3 vasifPos  = at(2.4f,  0.9f, 0.f);
+        actors.push_back({ togrulPos, originYawDeg + 210.f, false, { 210, 190, 160, 255 } });
+        actors.push_back({ vasifPos,  originYawDeg + 160.f, false, { 150, 145, 130, 255 } });
+        Vector3 look = Vector3Add(togrulPos, { 0.f, 1.4f, 0.f });
+
+        camKeys = {
+            { 0.0f,  at(-0.3f, -1.6f, 1.35f), look },
+            { 11.0f, at( 0.6f,  0.3f, 1.3f),  look },
+            { 20.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
+            { 27.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
+        };
+        lines = {
+            { 0.2f,  2.2f, "",              "Gecə saat 03:30. Füzuli istiqamətinə gedən KAMAZ-ın kuzovu. Qaranlıq, tozlu yol, silah dəstələrinin cingiltisi.", "" },
+            { 2.6f,  9.0f, "TOĞRUL",        "Ey, bakılı! Niyə susmusan? Barmaqların incədir — dərhal bəllidir, kompüter arxasında oturmusan! Eybi yox, mənim Gəncədəki avtoservisim də gözləyər. Bu əclafları öz yüksəkliklərimizdən qovan kimi, mənə gələrsən — maşınını elə qururam ki, uçacaq! Əsas odur ki, döyüşdə məndən geri qalma, Vasif Dayının əmri olmadan başını qaldırma.", "" },
+            { 11.8f, 8.0f, "VASİF DAYI",    "Danışdınız bəsdir... Silahınızı yoxlayın. Sığortalar. Əmr olmayana kimi patron lüləyə verilmir. Zabtora torpaq düşsə — tutulacaq, heç bir avtoservis səni xilas etməyəcək, Toğrul. Müharibə zarafat sevmir. Bu torpaq mənim nəslimin qanı ilə islanıb. İndi sizin növbənizdir dayanmaq.", "" },
+            { 20.0f, 3.2f, "",              "Qulaqbatırıcı fit. Göy ağappaq işıqlanır. Raket zərbəsi maşını havaya qaldırır. Qışqırıqlar. Brezent küləyə uçur.", "" },
+            { 23.4f, 3.4f, "",              "Fərid yanan kuzovdan lığa düşür. Qulaqlarında zəng. Vasif Dayı onu səngər bruşturunun arxasına dartır. Fəridin əlində ilk dəfə soyuq, əsl AK-74 var.", "" },
+        };
+        duration = 27.0f;
     }
 
     // ── Act IV: Qubadlı yaxınlığında yeraltı hospital ────────────────────────
@@ -134,17 +159,19 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         Vector3 look = Vector3Add(elshanPos, { 0.f, 1.5f, 0.f });
 
         camKeys = {
-            { 0.0f, at(-0.4f, -1.4f, 1.5f), look },
-            { 6.0f, at( 0.5f, -0.3f, 1.4f), look },
-            { 15.0f, at( 0.5f, -0.3f, 1.4f), look },
+            { 0.0f,  at(-0.4f, -1.4f, 1.5f), look },
+            { 9.0f,  at( 0.5f, -0.3f, 1.4f), look },
+            { 20.0f, at( 0.5f, -0.3f, 1.4f), look },
+            { 37.0f, at( 0.5f, -0.3f, 1.4f), look },
         };
         lines = {
-            { 0.2f,  4.4f, "ELŞƏN RZAYEV", "Təzyiq düşür! Buda jgüt, tez! Oğlum, gözlərini məndən çəkmə! Mən Kapitan Elşən Rzayevəm, buradan mənim əmrim olmadan heç kim getmir! Dözü, bakılı, dözü!..", "" },
-            { 5.0f,  1.4f, "",             "48 saat sonra. Fərid divara söykənib oturub.", "" },
-            { 6.6f,  4.4f, "FƏRİD",        "Məni niyə tikdiniz, kapitan?.. Toğrul mənim əllərimdə öldü. Mən orda, onlarla qalmalı idim. İçim boşdur. Hər şey yanıb bitdi.", "" },
-            { 11.2f, 6.2f, "ELŞƏN RZAYEV", "Sus, əsgər. Sənin Toğrulun ona görə ölmədi ki, sən burda oturub burnunu çəkəsən! O öz canını verdi ki, sənin canın davam etsin! Ayağa qalx, əsgər!", "" },
+            { 0.2f,  9.0f,  "ELŞƏN RZAYEV", "Təzyiq düşür! Buda jgüt, tez! Qısqac ver! Oğlum, gözlərini məndən çəkmə! Mənə bax! Mən Kapitan Elşən Rzayevəm, sən mənim stolumdasan, buradan mənim əmrim olmadan heç kim getmir! Bölüyün hələ də yüksəkliyi tutur, sən onlara sağ lazımsan! Oksigeni bura ver! Dözü, bakılı, dözü!..", "" },
+            { 9.4f,  2.0f,  "",             "48 saat sonra. Fərid zirzəminin daş divarına söykənib oturub. Yanında — Qarabağ palçığına bulaşmış AK-74.", "" },
+            { 11.6f, 8.0f,  "FƏRİD",        "Məni niyə tikdiniz, kapitan?.. Niyə? Toğrul mənim əllərimdə öldü. Emin Laçında dağıntıların altında qaldı. Bölüyüm yüksəkliklərdə qan tökür. Mən orda, onlarla qalmalı idim. Bu həyat mənə niyə lazımdır, burda, arxa cəbhədə? İçim boşdur. Hər şey yanıb bitdi.", "" },
+            { 19.8f, 12.0f, "ELŞƏN RZAYEV", "Sus. Məni dinlə, əsgər. Mən hər gün bu əllərimdən sənin kimi yüzlərləsini keçirirəm. Kimini tikirəm, kimini — öz əllərimlə dövlət bayrağına büküb analarına göndərirəm! Elə bilirsən bu ağrını tək sən daşıyırsan?! Sənin Toğrulun ona görə ölmədi ki, sən burda oturub burnunu çəkəsən! O öz canını verdi ki, sənin canın davam etsin! Ayağa qalxasan, bu lənətə gəlmiş avtomatı götürəsən və sentyabrda başladığınızı bitirəsən! Sənin təslim olmağa haqqın yoxdur. Arxanda Bakı var. Arxanda analar var. Qardaşının qisasını al — kor qəzəblə yox, döyüşçünün soyuq, dəmir məntiqi ilə. Onun üçün yaşa! Onun üçün döyüş! Ayağa qalx, əsgər!", "" },
+            { 32.0f, 5.0f,  "ELŞƏN RZAYEV", "Get. Bölüyün əlaqədədir. Vasif Dayı səni Şuşa qayalarının ətəyində gözləyir. Sağ qayıt.", "" },
         };
-        duration = 17.6f;
+        duration = 37.0f;
     }
 
     // ── Act V: Bakı, doğma həyət, dekabr 2020 ────────────────────────────────
@@ -156,16 +183,18 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         Vector3 look = Vector3Add(anaPos, { 0.f, 1.3f, 0.f });
 
         camKeys = {
-            { 0.0f, at(-0.5f, -2.2f, 1.6f), look },
-            { 5.0f, at( 1.5f, -0.2f, 1.5f), look },
-            { 9.0f, at( 1.5f, -0.2f, 1.5f), look },
+            { 0.0f,  at(-0.5f, -2.2f, 1.6f), look },
+            { 9.0f,  at( 1.5f, -0.2f, 1.5f), look },
+            { 19.0f, at( 1.5f, -0.2f, 1.5f), look },
         };
         lines = {
-            { 0.2f, 3.2f, "",      "Sinəsi medallarla dolu Fərid həyətdən keçir. Addımları bir az axsayır.", "" },
-            { 3.6f, 3.2f, "",      "Ana qapıdan qaçıb çıxır, oğlunun sinəsinə sığınır. Arxadan Leyla yaxınlaşır.", "" },
-            { 7.0f, 2.0f, "",      "Fərid Leylanın ovcuna gümüş üzüyü qoyur. Toğrulun şevronunu isə ürəyinə sıxır.", "" },
+            { 0.2f,  4.5f, "", "Sıx, keçilməz dumanda Şuşa qayalarına hücum. Fərid Vasif Dayı ilə önd gedir. Bıçaqla döyüşlər, əl-ələ atışma. Nəhayət — azad edilmiş şəhərin üzərində bayraq qaldırılır.", "" },
+            { 4.9f,  3.0f, "", "Bakı. 2020-ci ilin dekabrı, günəşli gün. Bütün balkonlardan Azərbaycan bayraqları asılıb, qonşular ağlayır, əl çalır, yerə qərənfillər səpilib.", "" },
+            { 8.1f,  3.6f, "", "Sinəsi medallarla — \"Şücaətə görə\", \"Füzulinin azad edilməsinə görə\", \"Şuşanın azad edilməsinə görə\" — dolu Fərid həyətdən keçir. Addımları bir az axsayır.", "" },
+            { 11.9f, 3.4f, "", "Ana qapıdan qaçıb çıxır, oğlunun sinəsinə sığınır, sevinc göz yaşları içində. Arxadan Leyla yaxınlaşır — gözlərində sonsuz qürur.", "" },
+            { 15.5f, 3.5f, "", "Fərid boyun zəncirini çıxarır: Leylanın gümüş üzüyü və Toğrulun qanlı, palçıqlı \"Gəncə\" şevronu. Üzüyü Leylanın ovcuna qoyur, şevronu isə ürəyinə sıxaraq özündə saxlayır.", "" },
         };
-        duration = 9.0f;
+        duration = 19.0f;
     }
 }
 

@@ -112,10 +112,15 @@ int main() {
                         game.ResetVictory();
                         game.OpenOutroNarrative();
                     } else if (game.NeedsStorySignature()) {
+                        // Game::Open()'s DisableCursor() (FPS look) is still
+                        // in effect — without this the cursor stays hidden/
+                        // locked and the signature button is unclickable.
+                        EnableCursor();
                         storyPhase = StoryPhase::SIGNATURE;
                         story.Load(storyPhase);
                         state = GameState::STORY;
                     } else if (game.NeedsStoryEpilogue()) {
+                        EnableCursor();
                         storyPhase = StoryPhase::EPILOGUE;
                         story.Load(storyPhase);
                         state = GameState::STORY;
