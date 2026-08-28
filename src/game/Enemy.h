@@ -21,6 +21,15 @@ struct Enemy {
     float attackRange    = 22.f;
     float attackDamage   =  8.f;
 
+    // Death fall: no baked death animation exists for this rig (Soldier.glb's
+    // own clip is static and Hell2025 — the source project — doesn't ship one
+    // for a humanoid either, only per-creature ones like Shark_Die), so the
+    // keel-over is driven procedurally by this timer instead of bone poses —
+    // see DrawWithModel.
+    float deathTimer     = 0.f;
+    float deathFallSign  = 1.f;   // +1/-1, randomized per death for variety
+    static constexpr float kDeathFallTime = 0.5f;
+
     void Init(Vector3 pos, float startYaw, std::vector<Vector3> wps);
     void Update(float dt, Vector3 playerPos,
                 const std::vector<BoundingBox>& levelColliders);

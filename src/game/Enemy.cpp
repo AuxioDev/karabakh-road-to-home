@@ -54,7 +54,10 @@ void Enemy::FaceToward(Vector3 target, float dt) {
 
 void Enemy::Update(float dt, Vector3 playerPos,
                    const std::vector<BoundingBox>& levelColliders) {
-    if (state == EnemyState::DEAD) return;
+    if (state == EnemyState::DEAD) {
+        deathTimer += dt;   // drives the fall animation in DrawWithModel
+        return;
+    }
     firedThisFrame  = false;
     attackCooldown  = fmaxf(0.f, attackCooldown - dt);
 
@@ -109,8 +112,13 @@ void Enemy::Update(float dt, Vector3 playerPos,
 
 void Enemy::Draw() const {
     if (state == EnemyState::DEAD) {
-        DrawCylinder({ position.x, position.y + 0.15f, position.z },
-                     0.35f, 0.35f, 0.35f, 8, { 44, 50, 34, 200 });
+        // Squash from standing height down to a low disc over kDeathFallTime,
+        // matching the timing of the real model's fall in DrawWithModel.
+        float t = Clamp(deathTimer / kDeathFallTime, 0.f, 1.f);
+        float eased  = 1.f - (1.f - t) * (1.f - t);
+        float height = Lerp(1.55f, 0.30f, eased);
+        DrawCylinder({ position.x, position.y + height * 0.5f, position.z },
+                     0.35f, 0.35f, height, 8, { 44, 50, 34, 200 });
         return;
     }
 
@@ -133,8 +141,13 @@ void Enemy::Draw() const {
 }
 
 void Enemy::TakeDamage(float dmg) {
+    if (state == EnemyState::DEAD) return;
     hp = fmaxf(0.f, hp - dmg);
-    if (hp <= 0.f) state = EnemyState::DEAD;
+    if (hp <= 0.f) {
+        state         = EnemyState::DEAD;
+        deathTimer    = 0.f;
+        deathFallSign = (GetRandomValue(0, 1) == 0) ? -1.f : 1.f;
+    }
 }
 
 void Enemy::DrawWithModel(const Model& m) const {
@@ -144,10 +157,15 @@ void Enemy::DrawWithModel(const Model& m) const {
     Matrix  matRot;
     Color   tint;
     if (state == EnemyState::DEAD) {
-        // Lay flat: rotate 90° around X so the model lies on the ground.
-        drawPos = { position.x, position.y + 0.15f, position.z };
-        matRot  = MatrixRotate({ 1.f, 0.f, 0.f }, 90.f * DEG2RAD);
-        tint    = { 60, 60, 60, 180 };
+        // Procedural keel-over (see the field comment in Enemy.h for why this
+        // isn't a bone animation): eases from standing into lying flat over
+        // kDeathFallTime, settling slightly into the ground and fading to the
+        // grey "dead" tint as it goes, rather than snapping there instantly.
+        float t     = Clamp(deathTimer / kDeathFallTime, 0.f, 1.f);
+        float eased = 1.f - (1.f - t) * (1.f - t);   // ease-out, like hitting the ground
+        drawPos = { position.x, position.y + 0.15f * eased, position.z };
+        matRot  = MatrixRotate({ deathFallSign, 0.f, 0.f }, eased * 90.f * DEG2RAD);
+        tint    = ColorLerp({ 220, 210, 185, 255 }, { 60, 60, 60, 180 }, eased);
     } else {
         // Rotate model to face enemy yaw. Soldier model is exported facing +Z,
         // so we rotate around Y by (yaw + 180°) to align with our convention.

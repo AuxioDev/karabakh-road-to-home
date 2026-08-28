@@ -255,8 +255,12 @@ void Game::HandleShooting() {
                 hitIdx      = i;
             }
         }
-        if (hitIdx >= 0)
+        if (hitIdx >= 0) {
+            bool wasAlive = enemies[hitIdx].IsAlive();
             enemies[hitIdx].TakeDamage(weapon.damage);
+            if (wasAlive && !enemies[hitIdx].IsAlive())
+                Audio::PlaySfx("data/audio/sfx/enemy_death.wav");
+        }
     }
 }
 
