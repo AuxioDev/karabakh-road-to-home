@@ -24,36 +24,41 @@ void Cutscene::Load(const std::string& sceneId, Vector3 origin, float originYawD
         return p;
     };
 
-    // Only one scene exists so far ("intro") — this is the first end-to-end
-    // pass through the pipeline (scripted camera + a standing actor + timed
-    // subtitles + an optional voice clip per line). Additional scenes should
-    // add another `if (sceneId == "...")` block with their own keys, not a
-    // different mechanism.
-    if (sceneId == "intro") {
-        Vector3 actorPos  = at(4.f, 1.4f, 0.f);
-        // Actor draws with its feet at actorPos (see Enemy::DrawWithModel) —
-        // look at chest/face height instead, or a close camera pitches
-        // straight down at the feet and crops the head out of frame.
-        Vector3 actorLook = Vector3Add(actorPos, { 0.f, 1.55f, 0.f });
-        actors.push_back({ actorPos, originYawDeg + 180.f });   // faces back toward the player
+    // Act III, MIT-POINT: Toğrul's death (karabakh_the_road_home_cinematic_
+    // script.pdf, "ДИРЕКТОРСКИЙ КИНЕМАТОГРАФИЧЕСКИЙ ПРИЕМ (СМЕРТЬ ТОГРУЛА)").
+    // origin is the player's position/yaw at the moment it fires (see
+    // Game::UpdateEnemies), so Toğrul's body lands right where the fight was,
+    // not at some fixed level coordinate — Cutscene stays level-layout-
+    // agnostic, only Game decides *when* and *where* to call Load().
+    if (sceneId == "togrul_death") {
+        Vector3 bodyPos = at(2.5f, 0.6f, 0.f);
+        actors.push_back({ bodyPos, originYawDeg + 40.f, /*dead=*/true });
 
-        Vector3 camA = at(-1.0f, -2.4f, 1.65f);
-        Vector3 camB = at( 2.0f, -1.6f, 1.65f);
+        // Script direction: "Камера опускается очень низко" — starts at a
+        // running Farid's-eye height, settles into a low, close angle on
+        // Toğrul's face as he goes still.
+        Vector3 lookHigh = Vector3Add(bodyPos, { 0.f, 0.9f, 0.f });
+        Vector3 lookLow  = Vector3Add(bodyPos, { 0.f, 0.25f, 0.f });
+        Vector3 camA = at(0.5f, 1.6f, 1.5f);
+        Vector3 camB = at(1.0f, 1.0f, 0.5f);
         camKeys = {
-            { 0.0f, camA, actorLook },
-            { 3.5f, camB, actorLook },
-            { 7.0f, camB, actorLook },
+            { 0.0f, camA, lookHigh },
+            { 2.0f, camB, lookLow  },
+            { 9.5f, camB, lookLow  },
         };
 
         // voicePath left empty until real recordings exist — drop a .wav at
-        // the path and it plays automatically (see Update()); until then the
-        // scene is subtitle-only, which is a fine cutscene on its own.
+        // the path and it plays automatically (see Update()); subtitle-only
+        // until then.
         lines = {
-            { 0.3f, 3.0f, "Sərdar", "Fərid, sıraya gir! Füzuli irəlidə.", "data/audio/voice/intro_01.wav" },
-            { 3.6f, 3.2f, "Fərid",  "Baş üstə, komandir. Hazıram.",       "data/audio/voice/intro_02.wav" },
+            { 0.2f, 1.8f, "",       "Fərid dizi üstə Toğrulun yanına yıxılır.", "" },
+            { 1.4f, 3.0f, "FƏRİD",  "Toğrul! Qardaş! Yox, eşidirsən, olmaz! Sanitar! Elşən!", "" },
+            { 4.5f, 3.2f, "FƏRİD",  "Toğrul, mənə bax, evdə anan var, avtoservisin... Gözlərini yumma!!", "" },
+            { 7.8f, 1.8f, "",       "Vasif Dayı Fəridi çiynindən tutub bədəndən aralı çəkir.", "" },
+            { 9.6f, 4.0f, "",       "Müharibənin bütün romantikası yox olur. Yalnız borc qalır.", "" },
         };
 
-        duration = 7.0f;
+        duration = 13.5f;
     }
 }
 

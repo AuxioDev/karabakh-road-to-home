@@ -6,6 +6,7 @@
 #include "menu/Menu.h"
 #include "screens/SettingsScreen.h"
 #include "screens/CreditsScreen.h"
+#include "story/Story.h"
 #include "game/Game.h"
 
 int main() {
@@ -27,12 +28,13 @@ int main() {
         GameConfig config;
         ConfigIO::Load("data/config.ini", config);
 
-        GameState      state    = GameState::PLAYING;   // TEMP: skip menu for screenshot
+        GameState      state    = GameState::MAIN_MENU;
         Menu           menu(W, H, &config);
         SettingsScreen settings(W, H, &config);
         CreditsScreen  credits(W, H);
+        Story          story(W, H);
+        StoryPhase     storyPhase = StoryPhase::INTRO;
         Game           game(W, H, &config);
-        game.Open();
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
             float dt = GetFrameTime();
@@ -49,10 +51,27 @@ int main() {
                             settings.Open();
                         else if (state == GameState::CREDITS)
                             credits.Open();
-                        else if (state == GameState::PLAYING)
-                            game.Open();
+                        else if (state == GameState::STORY) {
+                            storyPhase = StoryPhase::INTRO;
+                            story.Load(storyPhase);
+                        }
                     }
                     menu.Draw();
+                    break;
+                }
+
+                case GameState::STORY: {
+                    story.Update(dt);
+                    story.Draw();
+                    if (story.IsComplete()) {
+                        if (storyPhase == StoryPhase::INTRO) {
+                            state = GameState::PLAYING;
+                            game.Open();
+                        } else {
+                            state = GameState::MAIN_MENU;
+                            menu.SuppressEscOnce();
+                        }
+                    }
                     break;
                 }
 
@@ -86,6 +105,11 @@ int main() {
                         game.ResetReturn();
                         state = GameState::MAIN_MENU;
                         menu.SuppressEscOnce();
+                    } else if (game.IsVictory()) {
+                        game.ResetVictory();
+                        storyPhase = StoryPhase::OUTRO;
+                        story.Load(storyPhase);
+                        state = GameState::STORY;
                     }
                     break;
                 }

@@ -23,6 +23,11 @@ public:
     bool ShouldReturnToMenu() const { return returnToMenu; }
     void ResetReturn()              { returnToMenu = false; }
 
+    // Signals the Jebrail battle (Act III's MIT-POINT) is won — all spawned
+    // enemies dead — so main.cpp can hand off to Story's Act IV/V beats.
+    bool IsVictory()   const { return victory; }
+    void ResetVictory()      { victory = false; }
+
 private:
     void HandleShooting();
     void UpdateEnemies(float dt);
@@ -78,4 +83,13 @@ private:
     float       hitFlash     = 0.f;
     float       deadFade     = 0.f;
     std::string objective;
+
+    // Victory hand-off to Story (Act IV) — a short grace period after the
+    // last enemy falls so "AREA CLEAR" is actually readable before the cut.
+    bool  victory      = false;
+    float victoryTimer = -1.f;   // -1 = not counting down
+
+    // Toğrul's scripted death (Act III) fires once, partway through the
+    // fight — see UpdateEnemies and Cutscene.cpp's "togrul_death" scene.
+    bool togrulCutsceneFired = false;
 };

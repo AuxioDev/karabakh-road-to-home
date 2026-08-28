@@ -23,12 +23,13 @@ struct CutsceneLine {
 struct CutsceneActor {
     Vector3 position;
     float   yawDeg;
+    bool    dead = false;   // true = draw already fallen/settled (see Game::DrawCutscene)
 };
 
 // Owns a scripted camera path + dialogue timeline + actor placement for one
-// scene. Load() builds the timeline (currently one hardcoded scene, "intro";
-// more scenes should follow the same shape rather than a different mechanism
-// once there's real content — see Load()'s comment).
+// scene. Load() builds the timeline; each sceneId is its own hardcoded block
+// (see Load()'s comment) — currently "togrul_death" (Act III, the script's
+// karabakh_the_road_home_cinematic_script.pdf).
 class Cutscene {
 public:
     // origin/originYawDeg anchor the scene in world space (camera keys and

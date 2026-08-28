@@ -184,6 +184,9 @@ void Game::Open() {
     hitFlash     = 0.f;
     deadFade     = 0.f;
     objective    = "ELIMINATE ALL HOSTILES";
+    victory      = false;
+    victoryTimer = -1.f;
+    togrulCutsceneFired = false;
 
     // Rebuild terrain props, spawn points and triggers for a fresh playthrough.
     level.LoadTestLevel();
@@ -214,15 +217,8 @@ void Game::SpawnEnemies() {
 }
 
 void Game::OnTrigger(const std::string& id) {
-    if (id == "zone_alpha") {
+    if (id == "zone_alpha")
         objective = "PUSH FORWARD";
-    } else if (id == "cutscene_intro") {
-        // Anchored to the level's designed spawn point (not wherever the
-        // player happened to cross the trigger) so the scene composition is
-        // deterministic regardless of how the player walked in.
-        cutscene.Load("intro", level.playerSpawn.position, level.playerSpawn.yawDeg);
-        cutscene.Start();
-    }
 }
 
 void Game::HandleShooting() {
@@ -284,11 +280,27 @@ void Game::UpdateEnemies(float dt) {
         }
     }
 
-    bool anyAlive = false;
-    for (const auto& e : enemies)
-        if (e.IsAlive()) { anyAlive = true; break; }
-    if (!anyAlive && !enemies.empty())
+    bool anyAlive  = false;
+    int  killCount = 0;
+    for (const auto& e : enemies) {
+        if (e.IsAlive()) anyAlive = true;
+        else              killCount++;
+    }
+    if (!anyAlive && !enemies.empty()) {
         objective = "AREA CLEAR";
+        if (victoryTimer < 0.f) victoryTimer = 3.f;   // grace period before cutting to Story
+    }
+
+    // Act III's scripted Toğrul death (see Cutscene.cpp's "togrul_death") —
+    // fires once, after the first couple of kills, standing in for the
+    // script's "grenade takes out the machine-gun nest" beat.
+    if (!togrulCutsceneFired && killCount >= 2) {
+        togrulCutsceneFired = true;
+        Vector3 origin = { player.camera.position.x, player.camera.position.y, player.camera.position.z };
+        origin.y = level.HeightAt(origin.x, origin.z);
+        cutscene.Load("togrul_death", origin, player.yaw);
+        cutscene.Start();
+    }
 }
 
 void Game::GoToMenu() {
@@ -322,6 +334,11 @@ void Game::Update(float dt) {
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_SPACE))
             cutscene.Skip();
         return;
+    }
+
+    if (victoryTimer >= 0.f) {
+        victoryTimer -= dt;
+        if (victoryTimer <= 0.f) victory = true;
     }
 
     if (dead) {
@@ -537,14 +554,20 @@ void Game::DrawCutscene() {
         // Actors reuse Enemy::DrawWithModel purely for its posing/mesh-
         // filtering logic (skip the bundled weapon submeshes, apply the
         // shared skinned Soldier.glb) — this isn't a real Enemy, just a
-        // convenient way to draw the same rig standing still with a neutral
-        // (PATROL) tint instead of the combat-state tints.
+        // convenient way to draw the same rig. dead actors (Toğrul's body)
+        // reuse the DEAD pose fully settled (see Enemy::kDeathFallTime);
+        // everyone else stands in a neutral (PATROL) tint.
         if (soldierLoaded) {
             for (const auto& a : cutscene.Actors()) {
                 Enemy actor;
                 actor.position = a.position;
                 actor.yaw      = a.yawDeg;
-                actor.state    = EnemyState::PATROL;
+                if (a.dead) {
+                    actor.state      = EnemyState::DEAD;
+                    actor.deathTimer = Enemy::kDeathFallTime;
+                } else {
+                    actor.state = EnemyState::PATROL;
+                }
                 actor.DrawWithModel(soldierModel);
             }
         }

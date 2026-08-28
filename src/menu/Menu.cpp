@@ -79,7 +79,7 @@ Menu::~Menu() {
 void Menu::BuildButtons() {
     struct Def { const char* label; GameState state; };
     const Def defs[] = {
-        { "NEW GAME", GameState::PLAYING  },
+        { "NEW GAME", GameState::STORY    },
         { "SETTINGS", GameState::SETTINGS },
         { "CREDITS",  GameState::CREDITS  },
         { "EXIT",     GameState::QUIT     },
