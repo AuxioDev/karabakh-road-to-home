@@ -86,6 +86,11 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
         soldierLoaded = (soldierModel.meshCount > 0);
     }
 
+    if (FileExists("data/models/M939Truck.glb")) {
+        m939Truck      = LoadModel("data/models/M939Truck.glb");
+        m939TruckLoaded = (m939Truck.meshCount > 0);
+    }
+
     if (soldierLoaded) {
         // GPU skinning so enemies can walk without the CPU-skinning memory
         // corruption these ripped GLBs cause. Bind the skinning shader to every
@@ -205,7 +210,8 @@ Game::~Game() {
     if (soldierAnims)  UnloadModelAnimations(soldierAnims, soldierAnimCount);
     if (soldierSkinOk) UnloadShader(soldierSkin);
     if (soldierTexturesLoaded) for (Texture2D& t : soldierTextures) UnloadTexture(t);
-    if (soldierLoaded) UnloadModel(soldierModel);
+    if (soldierLoaded)   UnloadModel(soldierModel);
+    if (m939TruckLoaded) UnloadModel(m939Truck);
     if (concussionShaderOk) UnloadShader(concussionShader);
     if (dofShaderOk)        UnloadShader(dofShader);
     if (cutsceneRTOk)       UnloadRenderTexture(cutsceneRT);
@@ -801,7 +807,11 @@ void Game::DrawDebugSceneMenu() {
 void Game::DrawCutscene() {
     Camera3D cam = cutscene.GetCamera();
     const std::string& scene = cutscene.SceneId();
-    bool indoor = (scene != "togrul_death");   // battlefield scenes keep the terrain
+    // act3_truck's first 3s are a real-model exterior establishing shot (see
+    // Cutscene.cpp's truckWide/truckClose camKeys) before cutting to the
+    // existing interior box-bed set for the ambush dialogue.
+    bool truckEstablishing = (scene == "act3_truck" && cutscene.Time() < 3.0f);
+    bool indoor = (scene != "togrul_death") && !truckEstablishing;   // battlefield scenes keep the terrain
 
     // Act IV's concussion effect (double vision/inversion — see data/shaders/
     // concussion.fs) needs the whole frame as a texture to distort, so only
@@ -827,8 +837,13 @@ void Game::DrawCutscene() {
     }
 
     BeginMode3D(cam);
-        if (indoor) DrawIndoorSet(scene, cutscene.Origin(), cutscene.OriginYaw());
-        else        level.Draw();
+        if (truckEstablishing) {
+            if (m939TruckLoaded) DrawModel(m939Truck, cutscene.Origin(), 1.f, WHITE);
+        } else if (indoor) {
+            DrawIndoorSet(scene, cutscene.Origin(), cutscene.OriginYaw());
+        } else {
+            level.Draw();
+        }
         // Actors reuse Enemy::DrawWithModel purely for its posing/mesh-
         // filtering logic (skip the bundled weapon submeshes, apply the
         // shared skinned Soldier.glb) — this isn't a real Enemy, just a
@@ -836,7 +851,10 @@ void Game::DrawCutscene() {
         // reuse the DEAD pose fully settled (see Enemy::kDeathFallTime);
         // everyone else stands in a neutral (PATROL) pose, tinted per
         // character (see Cutscene.cpp) since there's only the one rig.
-        if (soldierLoaded) {
+        // Skipped during the truck's exterior establishing shot — Toğrul/
+        // Vasif haven't been cut to yet, and their positions are authored
+        // relative to the interior box set, not this wide exterior framing.
+        if (soldierLoaded && !truckEstablishing) {
             for (const auto& a : cutscene.Actors()) {
                 Enemy actor;
                 actor.position = a.position;

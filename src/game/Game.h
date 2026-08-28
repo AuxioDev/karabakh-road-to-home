@@ -134,6 +134,13 @@ private:
     Model soldierModel;
     bool  soldierLoaded = false;
 
+    // Act III's real M939 cargo truck (data/models/M939Truck.glb — J-Toastie,
+    // poly.pizza, CC-BY 3.0, see CreditsScreen) — drawn as an exterior
+    // establishing shot before act3_truck's existing interior box-bed set
+    // (see DrawCutscene's establishing-shot window on that scene).
+    Model m939Truck      = {};
+    bool  m939TruckLoaded = false;
+
     // GPU-skinned walk animation for enemies (avoids the CPU-skinning memory
     // corruption seen with these ripped GLBs). One shared model → one shared
     // pose, advanced each frame so patrolling enemies visibly walk.

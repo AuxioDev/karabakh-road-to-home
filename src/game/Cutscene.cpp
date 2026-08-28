@@ -137,25 +137,36 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         actors.push_back({ vasifPos,  originYawDeg + 160.f, false, { 150, 145, 130, 255 } });
         Vector3 look = Vector3Add(togrulPos, { 0.f, 1.4f, 0.f });
 
+        // Exterior establishing shot (t=0-3s) — the real M939 model (see
+        // Game::DrawCutscene) is drawn at `origin` with identity rotation,
+        // so this shot is framed in plain world-space offsets rather than
+        // the yaw-relative at() helper the rest of this scene uses, keeping
+        // camera and truck consistent regardless of the trigger's yaw.
+        Vector3 truckWide  = Vector3Add(origin, {  7.5f, 3.0f, 6.0f });
+        Vector3 truckClose = Vector3Add(origin, {  5.0f, 2.4f, 4.2f });
+        Vector3 truckLook  = Vector3Add(origin, {  0.3f, 1.3f, 0.0f });
+
         camKeys = {
-            { 0.0f,  at(-0.3f, -1.6f, 1.35f), look },
-            { 11.0f, at( 0.6f,  0.3f, 1.3f),  look },
-            { 20.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
-            { 27.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
+            { 0.0f,  truckWide,  truckLook },
+            { 2.8f,  truckClose, truckLook },
+            { 3.0f,  at(-0.3f, -1.6f, 1.35f), look },
+            { 14.0f, at( 0.6f,  0.3f, 1.3f),  look },
+            { 23.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
+            { 30.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
         };
         lines = {
             { 0.2f,  2.2f, "",              "Gecə saat 03:30. Füzuli istiqamətinə gedən KAMAZ-ın kuzovu. Qaranlıq, tozlu yol, silah dəstələrinin cingiltisi.", "" },
-            { 2.6f,  9.0f, "TOĞRUL",        "Ey, bakılı! Niyə susmusan? Barmaqların incədir — dərhal bəllidir, kompüter arxasında oturmusan! Eybi yox, mənim Gəncədəki avtoservisim də gözləyər. Bu əclafları öz yüksəkliklərimizdən qovan kimi, mənə gələrsən — maşınını elə qururam ki, uçacaq! Əsas odur ki, döyüşdə məndən geri qalma, Vasif Dayının əmri olmadan başını qaldırma.", "" },
-            { 11.8f, 8.0f, "VASİF DAYI",    "Danışdınız bəsdir... Silahınızı yoxlayın. Sığortalar. Əmr olmayana kimi patron lüləyə verilmir. Zabtora torpaq düşsə — tutulacaq, heç bir avtoservis səni xilas etməyəcək, Toğrul. Müharibə zarafat sevmir. Bu torpaq mənim nəslimin qanı ilə islanıb. İndi sizin növbənizdir dayanmaq.", "" },
-            { 20.0f, 3.2f, "",              "Qulaqbatırıcı fit. Göy ağappaq işıqlanır. Raket zərbəsi maşını havaya qaldırır. Qışqırıqlar. Brezent küləyə uçur.", "" },
-            { 23.4f, 3.4f, "",              "Fərid yanan kuzovdan lığa düşür. Qulaqlarında zəng. Vasif Dayı onu səngər bruşturunun arxasına dartır. Fəridin əlində ilk dəfə soyuq, əsl AK-74 var.", "" },
+            { 5.6f,  9.0f, "TOĞRUL",        "Ey, bakılı! Niyə susmusan? Barmaqların incədir — dərhal bəllidir, kompüter arxasında oturmusan! Eybi yox, mənim Gəncədəki avtoservisim də gözləyər. Bu əclafları öz yüksəkliklərimizdən qovan kimi, mənə gələrsən — maşınını elə qururam ki, uçacaq! Əsas odur ki, döyüşdə məndən geri qalma, Vasif Dayının əmri olmadan başını qaldırma.", "" },
+            { 14.8f, 8.0f, "VASİF DAYI",    "Danışdınız bəsdir... Silahınızı yoxlayın. Sığortalar. Əmr olmayana kimi patron lüləyə verilmir. Zabtora torpaq düşsə — tutulacaq, heç bir avtoservis səni xilas etməyəcək, Toğrul. Müharibə zarafat sevmir. Bu torpaq mənim nəslimin qanı ilə islanıb. İndi sizin növbənizdir dayanmaq.", "" },
+            { 23.0f, 3.2f, "",              "Qulaqbatırıcı fit. Göy ağappaq işıqlanır. Raket zərbəsi maşını havaya qaldırır. Qışqırıqlar. Brezent küləyə uçur.", "" },
+            { 26.4f, 3.4f, "",              "Fərid yanan kuzovdan lığa düşür. Qulaqlarında zəng. Vasif Dayı onu səngər bruşturunun arxasına dartır. Fəridin əlində ilk dəfə soyuq, əsl AK-74 var.", "" },
         };
         // Script: "Ракетный удар артиллерии. Машину подбрасывает в воздух" —
         // violent shake for the strike, tapering off as Fərid hits the ground.
         shakes = {
-            { 20.0f, 26.5f, 0.22f, 14.f },
+            { 23.0f, 29.5f, 0.22f, 14.f },
         };
-        duration = 27.0f;
+        duration = 30.0f;
     }
 
     // ── Act IV: Qubadlı yaxınlığında yeraltı hospital ────────────────────────
