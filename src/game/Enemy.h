@@ -34,7 +34,10 @@ struct Enemy {
     void Update(float dt, Vector3 playerPos,
                 const std::vector<BoundingBox>& levelColliders);
     void Draw()                              const;
-    void DrawWithModel(const Model& m)       const;
+    // tintOverride: nullptr (default) picks the usual state-based combat
+    // tint; pass a colour to force it — used by cutscene actors standing in
+    // for a specific character (see Game::DrawCutscene).
+    void DrawWithModel(const Model& m, const Color* tintOverride = nullptr) const;
     void TakeDamage(float dmg);
     bool IsAlive()    const { return hp > 0.f; }
     BoundingBox GetBounds() const;

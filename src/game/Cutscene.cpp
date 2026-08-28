@@ -3,12 +3,15 @@
 #include "raymath.h"
 #include <cmath>
 
-void Cutscene::Load(const std::string& sceneId, Vector3 origin, float originYawDeg) {
+void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
     camKeys.clear();
     lines.clear();
     actors.clear();
     t              = 0.f;
     playingLineIdx = -1;
+    sceneId        = id;
+    sceneOrigin    = origin;
+    sceneYawDeg    = originYawDeg;
 
     // Build scene-local axes so keyframes below can be authored as "forward/
     // right/up of the trigger" instead of raw world coordinates — the same
@@ -30,7 +33,7 @@ void Cutscene::Load(const std::string& sceneId, Vector3 origin, float originYawD
     // Game::UpdateEnemies), so Toğrul's body lands right where the fight was,
     // not at some fixed level coordinate — Cutscene stays level-layout-
     // agnostic, only Game decides *when* and *where* to call Load().
-    if (sceneId == "togrul_death") {
+    if (id == "togrul_death") {
         Vector3 bodyPos = at(2.5f, 0.6f, 0.f);
         actors.push_back({ bodyPos, originYawDeg + 40.f, /*dead=*/true });
 
@@ -59,6 +62,110 @@ void Cutscene::Load(const std::string& sceneId, Vector3 origin, float originYawD
         };
 
         duration = 13.5f;
+    }
+
+    // ── Act I: Fəridin mətbəxi, 27 sentyabr səhər 06:15 ─────────────────────
+    // Only Ana (mother) appears as a 3D actor — Fərid is the (unseen, FPS-
+    // convention) camera operator here, same as the player never sees their
+    // own body during gameplay; the TV announcer is off-screen audio/subtitle.
+    if (id == "act1_kitchen") {
+        Vector3 anaPos = at(1.8f, 0.6f, 0.f);
+        actors.push_back({ anaPos, originYawDeg + 180.f, false, { 235, 225, 210, 255 } });
+        Vector3 look = Vector3Add(anaPos, { 0.f, 1.5f, 0.f });
+
+        camKeys = {
+            { 0.0f, at(-0.6f, -1.6f, 1.55f), look },
+            { 6.0f, at( 0.6f, -0.4f, 1.55f), look },
+            { 11.5f, at( 0.6f, -0.4f, 1.55f), look },
+        };
+        lines = {
+            { 0.2f, 3.4f, "TV DİKTOR", "Diqqət! Diqqət! Azərbaycan Respublikası Müdafiə Nazirliyinin təcili bəyanatı! Ermənistan silahlı qüvvələri bütün cəbhə xətti boyunca atəş açdı...", "" },
+            { 3.8f, 3.5f, "ANA",       "Fərid... Eşidirsən? Yenə Tərtəri, yenə Ağdamı atəşə tuturlar... Zəng elə əmin oğluna! Aman Allah, yenə müharibə?..", "" },
+            { 7.6f, 3.6f, "FƏRİD",     "Ana, mən həyətə. Oğlanlar qrupda yazır, hamısı bağçada yığışır. Tez xəbər bilib qayıdaram. Telefon yanımdadır, narahat olma!", "" },
+        };
+        duration = 11.5f;
+    }
+
+    // ── Act II: qonaq otağı, axşam 19:30 ─────────────────────────────────────
+    // anaPos on the opposite side of fRight from the table (see
+    // Game::DrawIndoorSet's act2_livingroom, table at fFwd=1.8/fRight=-0.8) —
+    // same fRight previously put her standing on top of it.
+    if (id == "act2_livingroom") {
+        Vector3 anaPos = at(2.2f, 1.0f, 0.f);
+        actors.push_back({ anaPos, originYawDeg + 150.f, false, { 235, 225, 210, 255 } });
+        Vector3 look = Vector3Add(anaPos, { 0.f, 1.45f, 0.f });
+
+        camKeys = {
+            { 0.0f, at(0.3f, 1.8f, 1.5f), look },
+            { 5.0f, at(0.9f, 0.6f, 1.4f), look },
+            { 10.5f, at(0.9f, 0.6f, 1.4f), look },
+        };
+        lines = {
+            { 0.2f, 4.4f, "ANA",   "Səhər mənə yalan dedin... Fərid, sən iyirmi bir yaşındasan! Avtomatı ancaq şəkillərdə görmüsən. Sənin baban Şuşadakı evini bir daha görmədən dünyasını dəyişdi. İndi sən də orda qalmaq istəyirsən?", "" },
+            { 4.8f, 4.4f, "FƏRİD", "Ana, mənə bax. Otuz ildir bizə \"qaçqın\" deyirlər. Mən atam üçün gedirəm, sənin üçün. Xeyir-dua ver mənə. Oğlun öz torpağına qayıdır.", "" },
+            { 9.4f, 1.0f, "",      "Ana susur, oğlunun alnından öpür.", "" },
+        };
+        duration = 10.4f;
+    }
+
+    // ── Act II: Bakı bulvarı, gecə 23:45 ─────────────────────────────────────
+    if (id == "act2_boulevard") {
+        Vector3 leylaPos = at(2.2f, 0.4f, 0.f);
+        actors.push_back({ leylaPos, originYawDeg + 190.f, false, { 225, 220, 230, 255 } });
+        Vector3 look = Vector3Add(leylaPos, { 0.f, 1.5f, 0.f });
+
+        camKeys = {
+            { 0.0f, at(-0.5f, -1.8f, 1.6f), look },
+            { 5.5f, at( 0.4f, -0.5f, 1.55f), look },
+            { 11.0f, at( 0.4f, -0.5f, 1.55f), look },
+        };
+        lines = {
+            { 0.2f, 3.6f, "LEYLA", "Ağlamayacam, qalmağını da xahiş etməyəcəm. Bilirəm ki, vətənin döyüşərkən sən kafelərdə otura bilməzsən. Amma mənə bir şey söz ver...", "" },
+            { 4.0f, 4.2f, "LEYLA", "Bronjiletin altında gəzdir. Ürəyinin üstündə. O orda olduqca — sən sağsan, mən də səni burda gözləyəcəm. Onu mənə özün qaytaracaqsan. Eşidirsən? Özün!", "" },
+            { 8.4f, 2.4f, "",      "Fərid üzüyü ovcunda sıxır. Zülmət.", "" },
+        };
+        duration = 10.8f;
+    }
+
+    // ── Act IV: Qubadlı yaxınlığında yeraltı hospital ────────────────────────
+    if (id == "act4_hospital") {
+        Vector3 elshanPos = at(1.6f, 0.5f, 0.f);
+        actors.push_back({ elshanPos, originYawDeg + 200.f, false, { 205, 90, 80, 255 } });
+        Vector3 look = Vector3Add(elshanPos, { 0.f, 1.5f, 0.f });
+
+        camKeys = {
+            { 0.0f, at(-0.4f, -1.4f, 1.5f), look },
+            { 6.0f, at( 0.5f, -0.3f, 1.4f), look },
+            { 15.0f, at( 0.5f, -0.3f, 1.4f), look },
+        };
+        lines = {
+            { 0.2f,  4.4f, "ELŞƏN RZAYEV", "Təzyiq düşür! Buda jgüt, tez! Oğlum, gözlərini məndən çəkmə! Mən Kapitan Elşən Rzayevəm, buradan mənim əmrim olmadan heç kim getmir! Dözü, bakılı, dözü!..", "" },
+            { 5.0f,  1.4f, "",             "48 saat sonra. Fərid divara söykənib oturub.", "" },
+            { 6.6f,  4.4f, "FƏRİD",        "Məni niyə tikdiniz, kapitan?.. Toğrul mənim əllərimdə öldü. Mən orda, onlarla qalmalı idim. İçim boşdur. Hər şey yanıb bitdi.", "" },
+            { 11.2f, 6.2f, "ELŞƏN RZAYEV", "Sus, əsgər. Sənin Toğrulun ona görə ölmədi ki, sən burda oturub burnunu çəkəsən! O öz canını verdi ki, sənin canın davam etsin! Ayağa qalx, əsgər!", "" },
+        };
+        duration = 17.6f;
+    }
+
+    // ── Act V: Bakı, doğma həyət, dekabr 2020 ────────────────────────────────
+    if (id == "act5_reunion") {
+        Vector3 anaPos   = at(2.6f,  0.9f, 0.f);
+        Vector3 leylaPos = at(2.6f, -0.9f, 0.f);
+        actors.push_back({ anaPos,   originYawDeg + 200.f, false, { 235, 225, 210, 255 } });
+        actors.push_back({ leylaPos, originYawDeg + 160.f, false, { 225, 220, 230, 255 } });
+        Vector3 look = Vector3Add(anaPos, { 0.f, 1.3f, 0.f });
+
+        camKeys = {
+            { 0.0f, at(-0.5f, -2.2f, 1.6f), look },
+            { 5.0f, at( 1.5f, -0.2f, 1.5f), look },
+            { 9.0f, at( 1.5f, -0.2f, 1.5f), look },
+        };
+        lines = {
+            { 0.2f, 3.2f, "",      "Sinəsi medallarla dolu Fərid həyətdən keçir. Addımları bir az axsayır.", "" },
+            { 3.6f, 3.2f, "",      "Ana qapıdan qaçıb çıxır, oğlunun sinəsinə sığınır. Arxadan Leyla yaxınlaşır.", "" },
+            { 7.0f, 2.0f, "",      "Fərid Leylanın ovcuna gümüş üzüyü qoyur. Toğrulun şevronunu isə ürəyinə sıxır.", "" },
+        };
+        duration = 9.0f;
     }
 }
 

@@ -150,7 +150,7 @@ void Enemy::TakeDamage(float dmg) {
     }
 }
 
-void Enemy::DrawWithModel(const Model& m) const {
+void Enemy::DrawWithModel(const Model& m, const Color* tintOverride) const {
     Model& model = const_cast<Model&>(m);
 
     Vector3 drawPos;
@@ -175,6 +175,7 @@ void Enemy::DrawWithModel(const Model& m) const {
                 : (state == EnemyState::ALERT)  ? Color{ 210, 195, 170, 255 }
                 :                                  Color{ 220, 210, 185, 255 };
     }
+    if (tintOverride) tint = *tintOverride;
 
     Matrix matScale = MatrixScale(kSoldierScale, kSoldierScale, kSoldierScale);
     Matrix matTrans = MatrixTranslate(drawPos.x, drawPos.y, drawPos.z);

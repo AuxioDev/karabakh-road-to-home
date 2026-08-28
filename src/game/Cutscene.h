@@ -19,17 +19,23 @@ struct CutsceneLine {
 
 // A scripted actor visible during the cutscene. Cutscene only tracks where it
 // should stand and face — Game draws it with the already-loaded/textured
-// Soldier model (see Game::soldierModel), same as it draws enemies.
+// Soldier model (see Game::soldierModel), same as it draws enemies. There is
+// only the one rig in this project (see Game.cpp's texture-mapping comment),
+// so different characters are told apart by tint (see Game::DrawCutscene).
 struct CutsceneActor {
     Vector3 position;
     float   yawDeg;
-    bool    dead = false;   // true = draw already fallen/settled (see Game::DrawCutscene)
+    bool    dead = false;    // true = draw already fallen/settled (Toğrul's body)
+    Color   tint = WHITE;    // WHITE = Game picks its usual neutral tint
 };
 
 // Owns a scripted camera path + dialogue timeline + actor placement for one
 // scene. Load() builds the timeline; each sceneId is its own hardcoded block
-// (see Load()'s comment) — currently "togrul_death" (Act III, the script's
-// karabakh_the_road_home_cinematic_script.pdf).
+// (see Load()'s comment) — covers the non-gameplay beats of
+// karabakh_the_road_home_cinematic_script.pdf. Cutscene itself only knows
+// camera/actors/subtitles; which backdrop to draw behind them (the open
+// terrain for battlefield scenes, or one of the simple indoor sets for the
+// interior ones) is Game::DrawCutscene's call, keyed off SceneId().
 class Cutscene {
 public:
     // origin/originYawDeg anchor the scene in world space (camera keys and
@@ -43,6 +49,10 @@ public:
     bool     IsActive() const { return active; }
     Camera3D GetCamera() const;
 
+    const std::string& SceneId()   const { return sceneId; }
+    Vector3             Origin()   const { return sceneOrigin; }
+    float                OriginYaw() const { return sceneYawDeg; }
+
     // Currently visible subtitle line, or nullptr if none right now.
     const CutsceneLine* CurrentLine() const;
     const std::vector<CutsceneActor>& Actors() const { return actors; }
@@ -51,6 +61,10 @@ private:
     bool  active   = false;
     float t        = 0.f;
     float duration = 0.f;
+
+    std::string sceneId;
+    Vector3     sceneOrigin = {};
+    float       sceneYawDeg = 0.f;
 
     std::vector<CutsceneCamKey>  camKeys;
     std::vector<CutsceneLine>    lines;

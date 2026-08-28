@@ -33,7 +33,7 @@ int main() {
         SettingsScreen settings(W, H, &config);
         CreditsScreen  credits(W, H);
         Story          story(W, H);
-        StoryPhase     storyPhase = StoryPhase::INTRO;
+        StoryPhase     storyPhase = StoryPhase::SIGNATURE;
         Game           game(W, H, &config);
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
@@ -51,22 +51,23 @@ int main() {
                             settings.Open();
                         else if (state == GameState::CREDITS)
                             credits.Open();
-                        else if (state == GameState::STORY) {
-                            storyPhase = StoryPhase::INTRO;
-                            story.Load(storyPhase);
-                        }
+                        else if (state == GameState::PLAYING)
+                            game.Open();   // kicks off Act I's kitchen cutscene
                     }
                     menu.Draw();
                     break;
                 }
 
+                // The two beats Game hands off to Story for — see Game::
+                // NeedsStorySignature/NeedsStoryEpilogue — while everything
+                // else plays as a 3D Cutscene inside GameState::PLAYING.
                 case GameState::STORY: {
                     story.Update(dt);
                     story.Draw();
                     if (story.IsComplete()) {
-                        if (storyPhase == StoryPhase::INTRO) {
+                        if (storyPhase == StoryPhase::SIGNATURE) {
+                            game.ContinueAfterSignature();
                             state = GameState::PLAYING;
-                            game.Open();
                         } else {
                             state = GameState::MAIN_MENU;
                             menu.SuppressEscOnce();
@@ -106,8 +107,16 @@ int main() {
                         state = GameState::MAIN_MENU;
                         menu.SuppressEscOnce();
                     } else if (game.IsVictory()) {
+                        // Acts IV-V's 3D cutscenes (hospital, reunion) run
+                        // inside Game itself — state stays PLAYING.
                         game.ResetVictory();
-                        storyPhase = StoryPhase::OUTRO;
+                        game.OpenOutroNarrative();
+                    } else if (game.NeedsStorySignature()) {
+                        storyPhase = StoryPhase::SIGNATURE;
+                        story.Load(storyPhase);
+                        state = GameState::STORY;
+                    } else if (game.NeedsStoryEpilogue()) {
+                        storyPhase = StoryPhase::EPILOGUE;
                         story.Load(storyPhase);
                         state = GameState::STORY;
                     }

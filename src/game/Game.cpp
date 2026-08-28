@@ -186,7 +186,9 @@ void Game::Open() {
     objective    = "ELIMINATE ALL HOSTILES";
     victory      = false;
     victoryTimer = -1.f;
-    togrulCutsceneFired = false;
+    togrulCutsceneFired  = false;
+    needsStorySignature  = false;
+    needsStoryEpilogue   = false;
 
     // Rebuild terrain props, spawn points and triggers for a fresh playthrough.
     level.LoadTestLevel();
@@ -196,7 +198,61 @@ void Game::Open() {
     weapon.StartDraw();
     SpawnEnemies();
 
+    // Act I opens the narrative chain (see NarrativeStage / AdvanceNarrative):
+    // Fərid's kitchen -> [Story: enlistment] -> living room -> boulevard ->
+    // real gameplay unlocks. Anchored to the level's spawn point/yaw — it
+    // doesn't matter narratively, but keeps every indoor scene's coordinates
+    // predictable.
+    narrativeStage = NarrativeStage::KITCHEN;
+    cutscene.Load("act1_kitchen", level.playerSpawn.position, level.playerSpawn.yawDeg);
+    cutscene.Start();
+
     DisableCursor();
+}
+
+void Game::AdvanceNarrative() {
+    Vector3 origin = level.playerSpawn.position;
+    float   yaw    = level.playerSpawn.yawDeg;
+
+    switch (narrativeStage) {
+        case NarrativeStage::KITCHEN:
+            narrativeStage      = NarrativeStage::AWAIT_SIGNATURE;
+            needsStorySignature = true;
+            break;
+        case NarrativeStage::LIVINGROOM:
+            narrativeStage = NarrativeStage::BOULEVARD;
+            cutscene.Load("act2_boulevard", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::BOULEVARD:
+            // Script: "ПЕРЕХОД В ГЕЙМПЛЕЙ" — hand control to the player.
+            narrativeStage = NarrativeStage::BATTLE;
+            break;
+        case NarrativeStage::HOSPITAL:
+            narrativeStage = NarrativeStage::REUNION;
+            cutscene.Load("act5_reunion", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::REUNION:
+            narrativeStage     = NarrativeStage::AWAIT_EPILOGUE;
+            needsStoryEpilogue = true;
+            break;
+        default:
+            break;   // BATTLE (Toğrul's death ends here too), AWAIT_*, DONE
+    }
+}
+
+void Game::ContinueAfterSignature() {
+    needsStorySignature = false;
+    narrativeStage       = NarrativeStage::LIVINGROOM;
+    cutscene.Load("act2_livingroom", level.playerSpawn.position, level.playerSpawn.yawDeg);
+    cutscene.Start();
+}
+
+void Game::OpenOutroNarrative() {
+    narrativeStage = NarrativeStage::HOSPITAL;
+    cutscene.Load("act4_hospital", level.playerSpawn.position, level.playerSpawn.yawDeg);
+    cutscene.Start();
 }
 
 void Game::SpawnEnemies() {
@@ -333,8 +389,16 @@ void Game::Update(float dt) {
         cutscene.Update(dt);
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_SPACE))
             cutscene.Skip();
+        if (!cutscene.IsActive()) AdvanceNarrative();   // just ended (or was skipped) this frame
         return;
     }
+
+    // Hand-off frame(s): the narrative chain just raised a needsStory* flag
+    // and is waiting for main.cpp to switch to GameState::STORY — freeze
+    // here so nothing (HUD, a glimpse of the level) flashes in between.
+    if (narrativeStage == NarrativeStage::AWAIT_SIGNATURE ||
+        narrativeStage == NarrativeStage::AWAIT_EPILOGUE)
+        return;
 
     if (victoryTimer >= 0.f) {
         victoryTimer -= dt;
@@ -387,6 +451,15 @@ void Game::Update(float dt) {
 void Game::Draw() {
     BeginDrawing();
     ClearBackground({ 44, 50, 60, 255 });   // overcast sky
+
+    // Same hand-off guard as Update(): nothing meaningful to draw while
+    // waiting one frame for main.cpp to switch to GameState::STORY.
+    if (narrativeStage == NarrativeStage::AWAIT_SIGNATURE ||
+        narrativeStage == NarrativeStage::AWAIT_EPILOGUE) {
+        ClearBackground(BLACK);
+        EndDrawing();
+        return;
+    }
 
     if (cutscene.IsActive()) {
         DrawCutscene();
@@ -546,17 +619,85 @@ void Game::DrawPauseOverlay() {
     }
 }
 
+// Low-poly primitive blockouts standing in for the interior/urban locations
+// this project has no 3D models for (kitchen, living room, boulevard,
+// hospital bunker, reunion courtyard) — in keeping with the level's own
+// cover-box props (see Level::PlaceProps) rather than a different visual
+// language. fFwd/fRight/y mirror the exact "at()" helper Cutscene::Load uses
+// for that sceneId's camera/actor keys, so walls line up with where the
+// actors and camera actually are.
+void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float originYawDeg) const {
+    float   yr    = originYawDeg * DEG2RAD;
+    Vector3 fwd   = { sinf(yr), 0.f, cosf(yr) };
+    Vector3 right = { cosf(yr), 0.f, -sinf(yr) };
+    auto at = [&](float fFwd, float fRight, float y) -> Vector3 {
+        Vector3 p = origin;
+        p = Vector3Add(p, Vector3Scale(fwd, fFwd));
+        p = Vector3Add(p, Vector3Scale(right, fRight));
+        p.y += y;
+        return p;
+    };
+    auto box = [&](float fFwd, float fRight, float y, float w, float h, float l, Color c) {
+        DrawCube(at(fFwd, fRight, y), w, h, l, c);
+    };
+
+    if (sceneId == "act1_kitchen") {
+        Color wall = { 58, 46, 36, 255 }, floor = { 40, 32, 26, 255 }, wood = { 70, 48, 30, 255 };
+        box(1.2f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);                       // floor
+        box(3.6f, 0.f, 1.5f,   7.f, 3.f,  0.2f, wall);                       // back wall
+        box(3.55f, 1.6f, 1.6f, 0.1f, 1.4f, 1.6f, { 210, 175, 120, 220 });    // window (warm dawn glow)
+        box(1.0f, 0.f, 0.38f,  1.4f, 0.76f, 0.9f, wood);                     // table
+        box(1.0f, 0.f, 0.82f,  0.18f, 0.10f, 0.18f, { 210, 210, 205, 255 }); // tea glass
+    } else if (sceneId == "act2_livingroom") {
+        Color wall = { 44, 34, 26, 255 }, floor = { 30, 24, 20, 255 }, wood = { 66, 44, 28, 255 };
+        box(1.5f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);
+        box(4.0f, 0.f, 1.5f,   7.f, 3.f,  0.2f, wall);
+        box(1.8f, -0.8f, 0.38f, 1.6f, 0.76f, 1.0f, wood);                    // table
+        DrawSphere(at(2.6f, -0.8f, 2.4f), 0.12f, { 230, 200, 140, 220 });    // dim lamp glow
+    } else if (sceneId == "act2_boulevard") {
+        Color pave = { 18, 20, 26, 255 }, sea = { 8, 12, 20, 255 }, rail = { 26, 28, 30, 255 };
+        box(1.0f, 0.f, -0.05f, 8.f, 0.1f, 4.f, pave);                        // wet pavement
+        box(4.0f, 0.f, -0.02f, 8.f, 0.06f, 10.f, sea);                       // dark sea beyond
+        for (int i = -3; i <= 3; i++)
+            box(2.9f, (float)i * 0.8f, 0.55f, 0.06f, 1.1f, 0.06f, rail);     // railing posts
+        box(2.9f, 0.f, 1.05f, 0.06f, 0.06f, 5.2f, rail);                     // rail top
+        box(-0.5f, -3.2f, 1.6f, 0.08f, 3.2f, 0.08f, { 30, 30, 32, 255 });    // lamp post
+        DrawSphere(at(-0.5f, -3.2f, 3.25f), 0.16f, { 235, 220, 160, 230 });  // lamp glow
+    } else if (sceneId == "act4_hospital") {
+        Color wall = { 30, 12, 10, 255 }, floor = { 20, 9, 8, 255 }, table = { 60, 60, 62, 255 };
+        box(1.4f, 0.f, -0.05f, 6.f, 0.1f, 5.f, floor);
+        box(3.4f, 0.f, 1.4f,   6.f, 2.8f, 0.2f, wall);
+        box(1.6f, 0.f, 0.5f,   1.8f, 0.15f, 0.6f, table);                    // operating table
+        DrawSphere(at(1.6f, 0.f, 2.3f), 0.10f, { 235, 225, 200, 230 });      // bare bulb
+    } else if (sceneId == "act5_reunion") {
+        Color ground = { 60, 56, 40, 255 }, facade = { 78, 70, 56, 255 };
+        box(2.0f, 0.f, -0.05f, 9.f, 0.1f, 8.f, ground);
+        box(5.5f, 0.f, 3.f,    9.f, 6.f, 0.3f, facade);                      // building facade
+        for (int row = 0; row < 3; row++)
+            for (int col = -3; col <= 3; col++)
+                box(5.4f, (float)col * 1.1f, 1.5f + row * 1.6f, 0.5f, 0.7f, 0.05f,
+                    { 200, 190, 150, 200 });                                  // balcony windows
+        static const Color flagColors[3] = { { 60,140,210,255 }, { 200,40,40,255 }, { 60,160,90,255 } };
+        for (int i = 0; i < 3; i++)
+            box(5.2f, -2.f + i * 2.f, 3.6f, 0.5f, 0.9f, 0.04f, flagColors[i]); // flags on balconies
+    }
+}
+
 void Game::DrawCutscene() {
     Camera3D cam = cutscene.GetCamera();
+    const std::string& scene = cutscene.SceneId();
+    bool indoor = (scene != "togrul_death");   // battlefield scenes keep the terrain
 
     BeginMode3D(cam);
-        level.Draw();
+        if (indoor) DrawIndoorSet(scene, cutscene.Origin(), cutscene.OriginYaw());
+        else        level.Draw();
         // Actors reuse Enemy::DrawWithModel purely for its posing/mesh-
         // filtering logic (skip the bundled weapon submeshes, apply the
         // shared skinned Soldier.glb) — this isn't a real Enemy, just a
         // convenient way to draw the same rig. dead actors (Toğrul's body)
         // reuse the DEAD pose fully settled (see Enemy::kDeathFallTime);
-        // everyone else stands in a neutral (PATROL) tint.
+        // everyone else stands in a neutral (PATROL) pose, tinted per
+        // character (see Cutscene.cpp) since there's only the one rig.
         if (soldierLoaded) {
             for (const auto& a : cutscene.Actors()) {
                 Enemy actor;
@@ -568,7 +709,8 @@ void Game::DrawCutscene() {
                 } else {
                     actor.state = EnemyState::PATROL;
                 }
-                actor.DrawWithModel(soldierModel);
+                bool hasTint = (a.tint.r != 255 || a.tint.g != 255 || a.tint.b != 255 || a.tint.a != 255);
+                actor.DrawWithModel(soldierModel, hasTint ? &a.tint : nullptr);
             }
         }
     EndMode3D();
@@ -591,12 +733,46 @@ void Game::DrawCutscene() {
         std::string full = line->speaker.empty()
                           ? line->text
                           : (line->speaker + ":  " + line->text);
-        float   fs = 24.f;
-        Vector2 sz = MeasureTextEx(f, full.c_str(), fs, 1);
-        float   x  = W * 0.5f - sz.x * 0.5f;
-        float   y  = H - barH - sz.y - 22.f;
-        DrawRectangle((int)(x - 16), (int)(y - 8), (int)(sz.x + 32), (int)(sz.y + 16), { 0, 0, 0, 150 });
-        DrawTextEx(f, full.c_str(), { x, y }, fs, 1, { 230, 224, 200, 255 });
+        float fs = 24.f, maxW = W * 0.72f;
+
+        // Word-wrap: the script's dialogue lines run to full paragraphs (far
+        // longer than a typical one-line subtitle), which otherwise run off
+        // both edges of the screen at this font size.
+        std::vector<std::string> wrapped;
+        {
+            std::string word, current;
+            for (size_t i = 0; i <= full.size(); i++) {
+                if (i == full.size() || full[i] == ' ') {
+                    if (!word.empty()) {
+                        std::string trial = current.empty() ? word : current + " " + word;
+                        if (MeasureTextEx(f, trial.c_str(), fs, 1).x > maxW && !current.empty()) {
+                            wrapped.push_back(current);
+                            current = word;
+                        } else {
+                            current = trial;
+                        }
+                        word.clear();
+                    }
+                } else {
+                    word += full[i];
+                }
+            }
+            if (!current.empty()) wrapped.push_back(current);
+        }
+
+        float lineH = fs + 6.f;
+        float blockH = wrapped.size() * lineH;
+        float y0 = H - barH - blockH - 22.f;
+        float widest = 0.f;
+        for (const auto& ln : wrapped)
+            widest = fmaxf(widest, MeasureTextEx(f, ln.c_str(), fs, 1).x);
+        DrawRectangle((int)(W * 0.5f - widest * 0.5f - 16), (int)(y0 - 8), (int)(widest + 32), (int)(blockH + 16), { 0, 0, 0, 150 });
+        float ty = y0;
+        for (const auto& ln : wrapped) {
+            Vector2 sz = MeasureTextEx(f, ln.c_str(), fs, 1);
+            DrawTextEx(f, ln.c_str(), { W * 0.5f - sz.x * 0.5f, ty }, fs, 1, { 230, 224, 200, 255 });
+            ty += lineH;
+        }
     }
 
     const char* hint = "ENTER / ESC  -  SKIP";
