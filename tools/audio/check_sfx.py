@@ -1,6 +1,8 @@
 """Проверка data/audio/sfx после gen_sfx.py. Код возврата 1 при любой ошибке.
 
-Проверяет формат и уровни. Характер звука скрипт не оценивает: нужны уши.
+    python -I tools/audio/check_sfx.py [папка записей]
+
+Без папки нарезанные файлы не сверяются с генератором. Проверяет формат и уровни. Характер звука скрипт не оценивает: нужны уши.
 """
 import os
 import sys
@@ -8,6 +10,7 @@ import wave
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # под python -I
 from gen_sfx import OUT, PEAK, SR, render_all
 
 EXPECTED = (["player_shot_%d" % i for i in (1, 2, 3)] + ["enemy_shot_%d" % i for i in (1, 2, 3)]
@@ -38,8 +41,12 @@ def mix(shots):
     return np.abs(out).max()
 
 
-fresh, data = render_all(), {}
-need(sorted(f[:-4] for f in fresh) == sorted(EXPECTED), "generator names differ from the list")
+src = sys.argv[1] if len(sys.argv) > 1 else None
+fresh, data = render_all(src), {}
+if src:
+    need(sorted(f[:-4] for f in fresh) == sorted(EXPECTED), "generator names differ from the list")
+else:
+    print("no recordings folder: cut files are not compared with the generator")
 print("%-16s %6s %6s %7s %7s %9s %7s" % ("file", "s", "peak", "dBFS", "rms dB", "DC", "cent Hz"))
 for name in EXPECTED:
     path = os.path.join(OUT, name + ".wav")
@@ -49,7 +56,7 @@ for name in EXPECTED:
     with wave.open(path) as w:
         need((w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, SR), name + ": format")
         pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2")
-    need(np.array_equal(pcm, fresh[name + ".wav"]), name + ": differs from a fresh render")
+    need(name + ".wav" not in fresh or np.array_equal(pcm, fresh[name + ".wav"]), name + ": differs from a fresh render")
     x = data[name] = pcm / 32768.0
     peak, dc = np.abs(x).max(), x.mean()
     base = name.rstrip("_1234")
@@ -106,14 +113,12 @@ if len(data) == len(EXPECTED):
                     x = E[rng.integers(3)]
                     buf[int(SR * at):][:len(x)] += vol * x
             peaks.append(np.abs(buf).max())
+        # В игре общая громкость 0.7 (kHeadroom в Audio.cpp).
+        need(max(peaks) * .7 < 1 or vol > .6, "firefight clips at 0.7 master")
+        print("at 0.7 master: worst %.2f, fights that clip %d of 200" % (max(peaks) * .7, sum(p * .7 >= 1 for p in peaks)))
         print("burst + 3 enemies at volume %.1f: median peak %.2f, worst %.2f"
               % (vol, np.median(peaks), max(peaks)))
 
-
-path = os.path.join(OUT, "enemy_death.wav")
-with wave.open(path) as w:
-    x = np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768. if w.getsampwidth() == 2 else None
-    print("enemy_death.wav (existing)", w.getparams()[:4], "" if x is None else "peak %.3f" % np.abs(x).max())
 for f in fails:
     print("FAIL", f)
 print("RESULT:", "FAIL" if fails else "OK, %d files" % len(data))

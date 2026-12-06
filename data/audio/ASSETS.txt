@@ -1,0 +1,39 @@
+ЗВУКИ data/audio/sfx: происхождение
+Сборка: tools/audio/gen_sfx.py. Ссылки и лицензия CC0 взяты из docs/production/04-assets.md;
+страницы при нарезке заново не открывались. Автор указан, только если назван в самих файлах.
+
+player_shot_1..3.wav, enemy_shot_1..3.wav
+  Источник: ak47.ogg, https://opengameart.org/content/the-free-firearm-sound-library
+  Автор: в файле не указан. Лицензия: CC0.
+  Правка: выстрелы из двух очередей; у части 80 мс одного выстрела сшиты с хвостом последнего
+  в очереди. ФВЧ 60 Гц, насыщение, снизу синтезированный удар, сверху синтезированное эхо склона.
+  Чужие: ФНЧ, глухой удар с задержкой 80-150 мс, длинное эхо.
+
+reload.wav
+  Источник: reload.wav, https://opengameart.org/content/gun-reload-sounds
+  Автор: в файле не указан. Лицензия: CC0.
+  Правка: 1.56 с раздвинуты до 2.4 с, щелчок магазина звучит дважды (второй раз ниже),
+  добавлен синтезированный шорох ткани. В записи есть 29 срезанных отсчётов.
+
+step_dirt_1..4.wav
+  Источник: SandL1, SandL2, SandL3, SandR3 (OGG),
+  https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+  Автор: Fantozzi (по имени файлов). Лицензия: CC0.
+  Правка: сведено в моно, ФВЧ 70 Гц, насыщение, до 0.30 с.
+
+player_hurt_1..2.wav
+  Источник: grunts.wav, https://opengameart.org/content/grunts-male-death-and-pain
+  Автор: в файле не указан. Лицензия: CC0.
+  Правка: два самых коротких или тихих стона (6.93 с и 38.82 с), ФВЧ 90 Гц, ФНЧ 4.5 кГц;
+  под ними синтезированный удар в тело.
+
+bullet_whiz_1..3, impact_dirt_1..3, dry_fire, body_fall, wind_loop
+  Синтез, внешних записей нет.
+
+НЕ ИСПОЛЬЗОВАНО
+  guns.zip (Gunshot Sounds): в архиве creativecommons.txt, Vincent Sevedge, 2009, CC BY 3.0.
+  Это расходится с CC0 в 04-assets.md.
+  wind.mp3 (Mild wind): ниже 200 Гц гул микрофона, выше ровный шум, порывов нет.
+
+УДАЛЕНО
+  enemy_death.wav: происхождение и лицензия неизвестны, код на файл не ссылался.

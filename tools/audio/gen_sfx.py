@@ -1,12 +1,18 @@
-"""Синтез звуков боя (DSN-06). Внешних записей нет, поэтому нет и лицензий.
+"""Звуки боя (DSN-06): нарезка записей CC0 и синтез остального.
 
-    python tools/audio/gen_sfx.py        # пишет data/audio/sfx/*.wav
-    python tools/audio/check_sfx.py      # проверка
+    python -I tools/audio/gen_sfx.py <папка записей>    # все файлы
+    python -I tools/audio/gen_sfx.py                    # только синтез, нарезка не трогается
+    python -I tools/audio/check_sfx.py [папка записей]  # проверка
 
-Нужен numpy. Каждый файл имеет своё зерно (crc32 от имени), поэтому правка одного
-звука не меняет остальные. Пики в PEAK - это готовый микс: базовая громкость в игре 1.0.
+Папка записей: ak47.wav, reload.wav, grunts.wav, sand_L1.wav, sand_L2.wav, sand_L3.wav,
+sand_R3.wav (16 бит, 44.1 кГц). Источники в data/audio/ASSETS.txt;
+OGG переводит в WAV tools/audio/decode.c. Нужен numpy. Записи - чужие данные: -I.
+
+Каждый файл имеет своё зерно (crc32 от имени), поэтому правка одного звука не меняет
+остальные. Пики в PEAK - это готовый микс: базовая громкость в игре 1.0.
 """
 import os
+import sys
 import wave
 import zlib
 
@@ -18,8 +24,8 @@ OUT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 # Пик файла в долях полной шкалы.
 PEAK = {"player_shot": .66, "enemy_shot": .42, "bullet_whiz": .36, "impact_dirt": .28,
-        "step_dirt": .13, "reload": .26, "dry_fire": .20, "player_hurt": .48,
-        "body_fall": .30, "wind_loop": .07}
+        "step_dirt": .20, "reload": .26, "dry_fire": .20, "player_hurt": .48,
+        "body_fall": .30, "wind_loop": .14}
 
 
 class Synth:
@@ -116,32 +122,86 @@ def finish(x, peak, fade_out=.04, fade_in=.0005):
 
 # ---------------------------------------------------------------- звуки
 
+SRC = None          # папка записей
+_cache = {}
+
+
+def rec(name):
+    """Запись целиком: массив (отсчёты, каналы)."""
+    if name not in _cache:
+        with wave.open(os.path.join(SRC, name + ".wav")) as w:
+            if (w.getsampwidth(), w.getframerate()) != (2, SR):
+                sys.exit(name + ".wav: нужен 16 бит 44.1 кГц")
+            x = np.frombuffer(w.readframes(w.getnframes()), "<i2")
+            _cache[name] = x.reshape(-1, w.getnchannels()) / 32768.0
+    return _cache[name]
+
+
+def cut(x, t0, dur, fade=.005):
+    y = x[int(t0 * SR):int((t0 + dur) * SR)].copy()
+    m = int(fade * SR)
+    y[:m] *= np.linspace(0, 1, m)
+    y[-m:] *= np.linspace(1, 0, m)
+    return y
+
+
+def put(s, y, at, amp=1.0):
+    d = int(at * SR)
+    y = y[:s.n - d]
+    s.x[d:d + len(y)] += amp * y
+
+
+def dense(x, k):
+    """Мягкое насыщение: запись состоит из одного острого пика, без него она тихая."""
+    return np.tanh(k * x / np.abs(x).max())
+
+
+def ak(ch, onset, tail):
+    """Одиночный выстрел из очереди: 80 мс нужного выстрела, дальше хвост последнего
+    в очереди (tail), после которого запись чистая. Канал 1 слышит на 1.7 мс раньше."""
+    x, pre, n = highpass(rec("ak47")[:, ch], 60), int(.001 * SR), int(2.0 * SR)
+    shift = 0 if ch == 0 else .0017
+    a = int((onset - shift) * SR) - pre
+    b = int((tail - shift) * SR) - pre
+    y = x[b:b + n].copy()
+    m0, m1 = int(.070 * SR), int(.080 * SR)
+    r = np.linspace(0, 1, m1 - m0)
+    y[:m0] = x[a:a + m0]
+    y[m0:m1] = x[a + m0:a + m1] * (1 - r) + y[m0:m1] * r
+    return y
+
+
+END1, END2 = 1.1038, 6.6568                                              # последние в очередях
+
+
 def player_shot(name, i):
     s = Synth(name, 1.0)
-    bright, low, sl1, sl2 = [(8500, 52, .175, .31), (6200, 46, .205, .36), (10500, 60, .15, .275)][i]
-    s.metal(0, [3100 + 300 * i, 4700 + 250 * i], .004, .35)              # боёк
-    s.burst(.002, 500, bright, [.010, .014, .008][i], 1.0)               # хлопок
-    s.burst(.003, 110, 1500 - 250 * i, [.034, .042, .030][i], .75)       # тело
-    s.thump(.002, 175 - 10 * i, low, .045, 1.5)                          # толчок
-    s.x = np.tanh(1.6 * s.x)                                             # грязь, плотность
+    ch, onset, tail, sl1, sl2 = [(0, 1.1038, END1, .175, .31), (0, 6.6568, END2, .205, .36),
+                                 (1, 5.7482, END2, .15, .275)][i]
+    put(s, dense(ak(ch, onset, tail), 4.0), 0)
+    # Запись почти пуста уже через 20 мс: синтезированное тело снизу, иначе выстрел слабый.
+    s.burst(.003, 110, 1500 - 250 * i, [.034, .042, .030][i], .42)
+    s.thump(.002, 175 - 10 * i, [52, 46, 60][i], .045, .50)
+    s.x = np.tanh(1.5 * s.x)
     dry = s.x.copy()
-    s.metal(.052 + .004 * i, [2250 + 170 * i, 3700 - 120 * i], .009, .07)  # затвор
-    s.burst(.006, 160, 2200, .16, .050, .02)                             # открытое поле
-    s.slap(dry, sl1, 1300, .20)
+    s.slap(dry, sl1, 1300, .20)                                          # склон: запись очень сухая
     s.slap(dry, sl2, 800, .16, .05)
     return finish(s.x, PEAK["player_shot"], .12)
 
 
 def enemy_shot(name, i):
     s = Synth(name, 2.0)
-    gap, top, sl = [(.11, 3000, (.34, .62)), (.15, 2300, (.43, .80)), (.08, 3500, (.28, .55))][i]
-    s.burst(0, 700, top, .009, .85)                                      # сверхзвуковой щелчок
-    s.burst(.004, 300, 1300, .035, .25)
-    s.burst(gap, 60, 420 + 60 * i, .075, .65, .004)                      # глухой удар выстрела
-    s.thump(gap, 105 - 8 * i, 44 + 4 * i, .085, .9)
-    s.x = np.tanh(1.2 * s.x)
+    gap, top, sl, ch, onset, tail = [(.11, 2200, (.34, .62), 1, 6.0229, END2),
+                                     (.15, 1700, (.43, .80), 0, 5.9302, END2),
+                                     (.08, 2500, (.28, .55), 1, .9212, END1)][i]
+    shot = dense(ak(ch, onset, tail), 3.0)
+    put(s, highpass(lowpass(shot, top), 300), 0, 1.0)                    # щелчок пули
+    put(s, lowpass(shot, 600), gap, 1.1)                                 # глухой удар выстрела
+    s.burst(gap, 60, 420 + 60 * i, .075, .35, .004)
+    s.thump(gap, 105 - 8 * i, 44 + 4 * i, .085, .5)
+    s.x = np.tanh(1.5 * s.x)
     dry = s.x.copy()
-    s.burst(gap + .01, 110, 800, .42, .075, .05)
+    s.burst(gap + .01, 110, 800, .42, .06, .05)                          # раскат
     for k, at in enumerate(sl):
         s.slap(dry, gap + at, 700 - 220 * k, .34 - .10 * k, .07)
     return finish(s.x, PEAK["enemy_shot"], .4)
@@ -171,35 +231,25 @@ def impact_dirt(name, i):
 
 
 def step_dirt(name, i):
-    s = Synth(name, .30)
-    toe = [.085, .100, .075, .095][i]
-    s.thump(0, 120 - 8 * i, 62 + 6 * i, .022, .7)
-    s.burst(0, 80, 420 + 60 * i, .022, .6, .003)
-    s.burst(toe, 110, 600, .020, .22, .006)
-    s.hump(toe * .6, .035, 700, 3200 + 350 * i, .10)
-    s.grains(.005, toe + .07, 10 + 3 * i, 1200, 4500, .28)
-    return finish(s.x, PEAK["step_dirt"], .08)
+    src = ["sand_L1", "sand_L2", "sand_L3", "sand_R3"][i]
+    x = highpass(rec(src).mean(1), 70)[:int(.30 * SR)]
+    return finish(dense(x, 2.0), PEAK["step_dirt"], .08)
 
 
 def reload(name, i):
+    """В записи два звука: щелчок магазина (около 0.28 с) и затвор (1.04-1.40 с).
+    Раздвинуты по времени под действие в 2.4 с, магазин звучит дважды."""
     s = Synth(name, 2.4)
-    s.hump(.16, .08, 400, 3500, .035)                                    # ткань
-    s.metal(.38, [1900, 3300, 5100], .012, .40)                          # защёлка
-    s.hump(.46, .04, 900, 5000, .10)
-    s.metal(.52, [820, 1750, 2900], .020, .45)                           # магазин вышел
-    s.thump(.52, 200, 120, .02, .25)
-    s.hump(.82, .12, 400, 2800, .05)                                     # подсумок
-    s.hump(1.12, .09, 500, 3500, .05)
-    s.metal(1.36, [900, 2100, 3400], .012, .35)                          # зацеп магазина
-    s.hump(1.43, .04, 900, 4500, .08)
-    s.metal(1.50, [640, 1500, 2700], .026, .85)                          # магазин встал
-    s.thump(1.50, 190, 100, .03, .6)
-    s.hump(1.72, .06, 400, 3000, .04)
-    s.hump(1.90, .035, 1500, 6000, .14)                                  # затвор назад
-    s.metal(1.94, [1250, 2500, 4300], .018, .65)
-    s.hump(2.06, .018, 1500, 6500, .12)
-    s.metal(2.09, [1050, 2300, 3900, 5600], .030, 1.0)                   # затвор вперёд
-    s.thump(2.09, 220, 130, .025, .55)
+    x = rec("reload")[:, 0]
+    mag, bolt = cut(x, .10, .42, .02), cut(x, 1.02, .536, .005)
+    u = np.arange(int(len(mag) / .86)) * .86
+    s.hump(.16, .08, 400, 3500, .010)                                    # ткань
+    put(s, mag, .34, 2.6)                                                # магазин вышел: удар в 0.52
+    s.hump(.82, .12, 400, 2800, .014)                                    # подсумок
+    s.hump(1.12, .09, 500, 3500, .014)
+    put(s, np.interp(u, np.arange(len(mag)), mag), 1.28, 3.1)            # магазин встал: ниже, 1.49
+    s.hump(1.72, .06, 400, 3000, .010)
+    put(s, bolt, 1.86)                                                   # затвор: 1.88, 2.04, 2.12
     return finish(s.x, PEAK["reload"], .1)
 
 
@@ -211,15 +261,13 @@ def dry_fire(name, i):
 
 
 def player_hurt(name, i):
+    """Удар в тело и короткий сдавленный стон. Длинные крики из записи не взяты."""
     s = Synth(name, .85)
-    s.thump(0, 130 - 25 * i, 48 + 6 * i, .07, 1.3)                       # удар в тело, глухо
+    s.thump(0, 130 - 25 * i, 48 + 6 * i, .07, 1.3)
     s.burst(0, 60, 380, .05, .8, .002)
-    s.burst(.002, 200, 900, .018, .35, .002)
-    a, b = [(.24, .50), (.32, .60)][i]
-    # Дыхание: короткий вдох и сдавленный выдох, шум через форманты, без голоса.
-    for lo, hi, g in ((450, 750, 1.0), (1000, 1500, .55), (2200, 3000, .25)):
-        s.hump(a, .055, lo * 1.15, hi * 1.15, .10 * g)
-        s.hump(b, .10, lo * .85, hi * .85, .13 * g)
+    t0, dur = [(6.93, .44), (38.82, .62)][i]
+    v = cut(highpass(rec("grunts")[:, 0], 90), t0, dur, .03)
+    put(s, lowpass(v / np.abs(v).max(), 4500), .05, .9)
     return finish(s.x, PEAK["player_hurt"], .15)
 
 
@@ -237,6 +285,7 @@ def body_fall(name, i):
 
 
 def wind_loop(name, i):
+    """Синтез: в записи mild wind ниже 200 Гц гул микрофона, выше ровный шум на -51 дБ."""
     s = Synth(name, 12.0)                                                # всё периодично на 12 с
 
     def lfo(depth):
@@ -251,10 +300,16 @@ SETS = [(player_shot, 3), (enemy_shot, 3), (bullet_whiz, 3), (impact_dirt, 3), (
         (reload, 0), (dry_fire, 0), (player_hurt, 2), (body_fall, 0), (wind_loop, 0)]
 
 
-def render_all():
-    """Имя файла -> отсчёты int16."""
-    out = {}
+RECORDED = ("player_shot", "enemy_shot", "step_dirt", "reload", "player_hurt")
+
+
+def render_all(src=None):
+    """Имя файла -> отсчёты int16. Без папки записей только синтез."""
+    global SRC
+    SRC, out = src, {}
     for fn, count in SETS:
+        if not src and fn.__name__ in RECORDED:
+            continue
         for i in range(max(count, 1)):
             name = fn.__name__ + ("_%d" % (i + 1) if count else "")
             out[name + ".wav"] = np.round(fn(name, i) * 32767).astype("<i2")
@@ -263,7 +318,7 @@ def render_all():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    for fname, pcm in render_all().items():
+    for fname, pcm in render_all(sys.argv[1] if len(sys.argv) > 1 else None).items():
         with wave.open(os.path.join(OUT, fname), "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
