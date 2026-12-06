@@ -109,10 +109,61 @@ float Level::HeightAt(float x, float z) const {
     return SampleNorm(fx, fz) * terrainMaxH;
 }
 
-void Level::GenerateTerrain() {
-    if (terrainLoaded) return;
+static RayCollision RaycastTerrain(const Level& level, Ray ray, float maxDist) {
+    RayCollision out = {};
+    // March until the ray dips under the ground, then bisect the crossing.
+    // 0.5 m is below the 0.79 m grid cell, so no visible ridge is skipped.
+    const float step = 0.5f;
+    auto above = [&](float t) {
+        Vector3 p = Vector3Add(ray.position, Vector3Scale(ray.direction, t));
+        return p.y - level.HeightAt(p.x, p.z);
+    };
+    float prev = 0.f;
+    for (float t = step; prev < maxDist; t += step) {
+        t = fminf(t, maxDist);
+        Vector3 p = Vector3Add(ray.position, Vector3Scale(ray.direction, t));
+        if (fabsf(p.x) > level.Extent() || fabsf(p.z) > level.Extent()) return out;
+        if (above(t) < 0.f) {
+            float lo = prev, hi = t;
+            for (int i = 0; i < 10; i++) {
+                float mid = (lo + hi) * 0.5f;
+                if (above(mid) < 0.f) hi = mid; else lo = mid;
+            }
+            out.hit      = true;
+            out.distance = lo;
+            out.point    = Vector3Add(ray.position, Vector3Scale(ray.direction, lo));
+            const float e = 0.5f;
+            out.normal = Vector3Normalize({
+                level.HeightAt(out.point.x - e, out.point.z) - level.HeightAt(out.point.x + e, out.point.z),
+                2.f * e,
+                level.HeightAt(out.point.x, out.point.z - e) - level.HeightAt(out.point.x, out.point.z + e) });
+            return out;
+        }
+        prev = t;
+    }
+    return out;
+}
 
-    // 1. Fill the normalized height field: a flat valley basin ringed by peaks.
+RayCollision Level::Raycast(Ray ray, float maxDist) const {
+    RayCollision best = {};
+    best.distance = maxDist;
+    for (const auto& box : colliders) {
+        RayCollision hit = GetRayCollisionBox(ray, box);
+        if (hit.hit && hit.distance < best.distance) best = hit;
+    }
+    RayCollision ground = RaycastTerrain(*this, ray, best.distance);
+    return ground.hit ? ground : best;
+}
+
+bool Level::LineClear(Vector3 from, Vector3 to) const {
+    Vector3 d   = Vector3Subtract(to, from);
+    float   len = Vector3Length(d);
+    if (len < 0.001f) return true;
+    return !Raycast({ from, Vector3Scale(d, 1.f / len) }, len).hit;
+}
+
+void Level::GenerateHeights() {
+    // Normalized height field: a flat valley basin ringed by peaks. the normalized height field: a flat valley basin ringed by peaks.
     heights.assign(hmN * hmN, 0.f);
     for (int j = 0; j < hmN; j++) {
         for (int i = 0; i < hmN; i++) {
@@ -132,8 +183,13 @@ void Level::GenerateTerrain() {
             heights[j * hmN + i] = Clamp(h, 0.f, 1.f);
         }
     }
+}
 
-    // 2. Build the grayscale image GenMeshHeightmap consumes.
+void Level::GenerateTerrain() {
+    if (heights.empty()) GenerateHeights();
+    if (terrainLoaded || !IsWindowReady()) return;
+
+    // Build the grayscale image GenMeshHeightmap consumes.
     Image hmImg = GenImageColor(hmN, hmN, BLACK);
     for (int j = 0; j < hmN; j++)
         for (int i = 0; i < hmN; i++) {
@@ -148,7 +204,7 @@ void Level::GenerateTerrain() {
     terrain.transform = MatrixTranslate(-terrainExtent, 0.f, -terrainExtent);
     UnloadImage(hmImg);
 
-    // 3. Bake a hill-shaded colour map (height bands + directional shading) and
+    // Bake a hill-shaded colour map (height bands + directional shading) and
     //    map it 1:1 onto the terrain (GenMeshHeightmap UVs span [0,1]).
     float cellW = span / (hmN - 1);
     Vector3 lightDir = Vector3Normalize({ -0.55f, 1.f, -0.40f });

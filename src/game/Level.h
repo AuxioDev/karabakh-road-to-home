@@ -48,6 +48,10 @@ public:
 
     // Terrain queries
     float HeightAt(float x, float z) const;   // world ground height (Y) at (x,z)
+    // Nearest hit of a ray (unit direction) against cover boxes and terrain
+    // within maxDist — the one test for both bullets and enemy sight.
+    RayCollision Raycast(Ray ray, float maxDist) const;
+    bool  LineClear(Vector3 from, Vector3 to) const;
     float Extent() const { return terrainExtent; }  // half-size of the playfield
 
     SpawnPoint              playerSpawn;
@@ -66,6 +70,7 @@ private:
     float   terrainMaxH   = 22.f;      // peak height in world units
     Vector3 terrainOffset = {};        // model translation (centres the mesh)
 
+    void  GenerateHeights();   // CPU part, also used without a window (--selftest)
     void  GenerateTerrain();
     void  UnloadTerrain();
     float SampleNorm(float fx, float fz) const;   // bilinear, normalized height

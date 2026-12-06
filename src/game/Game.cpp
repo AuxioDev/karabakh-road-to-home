@@ -548,21 +548,10 @@ void Game::HandleShooting() {
         player.pitch = Clamp(player.pitch + weapon.recoilPitch, -89.f, 89.f);
 
         Ray ray = { player.camera.position, player.GetForward() };
-
-        float closestDist = weapon.range;
-        int   hitIdx      = -1;
-        for (int i = 0; i < (int)enemies.size(); i++) {
-            if (!enemies[i].IsAlive()) continue;
-            auto hit = GetRayCollisionBox(ray, enemies[i].GetBounds());
-            if (hit.hit && hit.distance < closestDist) {
-                closestDist = hit.distance;
-                hitIdx      = i;
-            }
-        }
-        if (hitIdx >= 0) {
-            bool wasAlive = enemies[hitIdx].IsAlive();
-            enemies[hitIdx].TakeDamage(weapon.damage);
-            if (wasAlive && !enemies[hitIdx].IsAlive())
+        Combat::BulletHit hit = Combat::TraceBullet(ray, weapon.range, level, enemies);
+        if (hit.enemy >= 0) {
+            enemies[hit.enemy].TakeDamage(weapon.damage);
+            if (!enemies[hit.enemy].IsAlive())
                 Audio::PlaySfx("data/audio/sfx/enemy_death.wav");
         }
     }
@@ -577,7 +566,7 @@ void Game::UpdateEnemies(float dt) {
     };
 
     for (auto& e : enemies) {
-        e.Update(dt, playerPos, level.Colliders());
+        e.Update(dt, playerPos, level);
         // Keep the enemy planted on the terrain surface.
         e.position.y = level.HeightAt(e.position.x, e.position.z);
 
@@ -1123,6 +1112,7 @@ void Game::DrawCutscene() {
                 actor.yaw      = a.yawDeg;
                 if (a.dead) {
                     actor.state      = EnemyState::DEAD;
+                    actor.yaw        = -180.f;   // the body's framing was authored unrotated
                     actor.deathTimer = Enemy::kDeathFallTime;
                 } else {
                     actor.state = EnemyState::PATROL;

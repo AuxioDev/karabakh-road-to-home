@@ -2,6 +2,8 @@
 #include "raylib.h"
 #include <vector>
 
+class Level;
+
 enum class EnemyState { PATROL, ALERT, ATTACK, DEAD };
 
 struct Enemy {
@@ -31,8 +33,7 @@ struct Enemy {
     static constexpr float kDeathFallTime = 0.5f;
 
     void Init(Vector3 pos, float startYaw, std::vector<Vector3> wps);
-    void Update(float dt, Vector3 playerPos,
-                const std::vector<BoundingBox>& levelColliders);
+    void Update(float dt, Vector3 playerPos, const Level& level);
     void Draw()                              const;
     // tintOverride: nullptr (default) picks the usual state-based combat
     // tint; pass a colour to force it — used by cutscene actors standing in
@@ -43,7 +44,6 @@ struct Enemy {
     BoundingBox GetBounds() const;
 
 private:
-    bool HasLOS(Vector3 playerPos,
-                const std::vector<BoundingBox>& colliders) const;
+    bool HasLOS(Vector3 playerPos, const Level& level) const;
     void FaceToward(Vector3 target, float dt);
 };

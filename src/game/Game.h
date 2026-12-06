@@ -7,6 +7,7 @@
 #include "game/Level.h"
 #include "game/Weapon.h"
 #include "game/Enemy.h"
+#include "game/Combat.h"
 #include "game/Hud.h"
 #include "game/Cutscene.h"
 #include "game/Particles.h"

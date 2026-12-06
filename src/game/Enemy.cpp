@@ -1,4 +1,5 @@
 #include "game/Enemy.h"
+#include "game/Level.h"
 #include "raymath.h"
 #include <cmath>
 
@@ -25,21 +26,8 @@ BoundingBox Enemy::GetBounds() const {
     };
 }
 
-bool Enemy::HasLOS(Vector3 playerPos,
-                   const std::vector<BoundingBox>& colliders) const {
-    Vector3 eye = { position.x, position.y + 1.5f, position.z };
-    Vector3 dir = Vector3Subtract(playerPos, eye);
-    float   d   = Vector3Length(dir);
-    if (d < 0.001f) return true;
-    dir = Vector3Scale(dir, 1.f / d);
-
-    Ray ray = { eye, dir };
-    for (const auto& box : colliders) {
-        auto hit = GetRayCollisionBox(ray, box);
-        if (hit.hit && hit.distance < d - 0.3f)
-            return false;
-    }
-    return true;
+bool Enemy::HasLOS(Vector3 playerPos, const Level& level) const {
+    return level.LineClear({ position.x, position.y + 1.5f, position.z }, playerPos);
 }
 
 void Enemy::FaceToward(Vector3 target, float dt) {
@@ -52,8 +40,7 @@ void Enemy::FaceToward(Vector3 target, float dt) {
     yaw += diff * Clamp(dt * 6.f, 0.f, 1.f);
 }
 
-void Enemy::Update(float dt, Vector3 playerPos,
-                   const std::vector<BoundingBox>& levelColliders) {
+void Enemy::Update(float dt, Vector3 playerPos, const Level& level) {
     if (state == EnemyState::DEAD) {
         deathTimer += dt;   // drives the fall animation in DrawWithModel
         return;
@@ -62,7 +49,7 @@ void Enemy::Update(float dt, Vector3 playerPos,
     attackCooldown  = fmaxf(0.f, attackCooldown - dt);
 
     float dist   = Vector3Distance(position, playerPos);
-    bool  canSee = (dist < detectionRange) && HasLOS(playerPos, levelColliders);
+    bool  canSee = (dist < detectionRange) && HasLOS(playerPos, level);
 
     switch (state) {
         case EnemyState::PATROL: {
@@ -164,7 +151,9 @@ void Enemy::DrawWithModel(const Model& m, const Color* tintOverride) const {
         float t     = Clamp(deathTimer / kDeathFallTime, 0.f, 1.f);
         float eased = 1.f - (1.f - t) * (1.f - t);   // ease-out, like hitting the ground
         drawPos = { position.x, position.y + 0.15f * eased, position.z };
-        matRot  = MatrixRotate({ deathFallSign, 0.f, 0.f }, eased * 90.f * DEG2RAD);
+        // Fall in the body's own frame first, then turn it to its yaw.
+        matRot  = MatrixMultiply(MatrixRotate({ deathFallSign, 0.f, 0.f }, eased * 90.f * DEG2RAD),
+                                 MatrixRotate({ 0.f, 1.f, 0.f }, (yaw + 180.f) * DEG2RAD));
         tint    = ColorLerp({ 220, 210, 185, 255 }, { 60, 60, 60, 180 }, eased);
     } else {
         // Rotate model to face enemy yaw. Soldier model is exported facing +Z,
