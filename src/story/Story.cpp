@@ -1,4 +1,5 @@
 #include "story/Story.h"
+#include "core/DevArgs.h"
 #include "raymath.h"
 #include <sstream>
 
@@ -182,7 +183,7 @@ void Story::Draw() {
     // — beats[idx] would then read out of bounds. Guard both together.
     if (beats.empty() || complete || idx >= (int)beats.size()) {
         ClearBackground(BLACK);
-        EndDrawing();
+        DevArgs::EndFrame();
         return;
     }
     const StoryBeat& b = beats[idx];
@@ -281,5 +282,5 @@ void Story::Draw() {
         DrawTextEx(warFont, hint, { W - hs.x - 24.f, H - 34.f }, 14.f, 1.f, Wa(ST_HINT, 1.f));
     }
 
-    EndDrawing();
+    DevArgs::EndFrame();
 }

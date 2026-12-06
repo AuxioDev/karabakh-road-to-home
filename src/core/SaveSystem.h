@@ -16,4 +16,6 @@ bool Load(const std::string& path, SaveData& out);   // false = no/unreadable fi
 void Save(const std::string& path, const SaveData& data);
 void Delete(const std::string& path);
 
+void DisableWrites();   // dev runs (core/DevArgs): Save/Delete become no-ops
+
 } // namespace SaveSystem

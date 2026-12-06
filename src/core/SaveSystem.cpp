@@ -4,6 +4,10 @@
 
 namespace SaveSystem {
 
+static bool writesDisabled = false;
+
+void DisableWrites() { writesDisabled = true; }
+
 bool Exists(const std::string& path) {
     std::ifstream f(path);
     return f.is_open();
@@ -35,6 +39,7 @@ bool Load(const std::string& path, SaveData& out) {
 }
 
 void Save(const std::string& path, const SaveData& data) {
+    if (writesDisabled) return;
     std::ofstream f(path);
     if (!f.is_open()) return;
     f << "# Karabakh: The Road Home - checkpoint save\n"
@@ -42,6 +47,7 @@ void Save(const std::string& path, const SaveData& data) {
 }
 
 void Delete(const std::string& path) {
+    if (writesDisabled) return;
     std::remove(path.c_str());
 }
 

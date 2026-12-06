@@ -1,4 +1,5 @@
 #include "screens/CreditsScreen.h"
+#include "core/DevArgs.h"
 #include "raymath.h"
 
 // ── palette ──────────────────────────────────────────────────────────────────
@@ -300,5 +301,5 @@ void CreditsScreen::Draw() {
           footerY + (kFooterH - hntfs) * 0.5f,
           hntfs, 1, Wa(CR_HINT, fa));
 
-    EndDrawing();
+    DevArgs::EndFrame();
 }

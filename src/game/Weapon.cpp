@@ -1,4 +1,5 @@
 #include "game/Weapon.h"
+#include "core/DevArgs.h"
 #include "raymath.h"
 #include "rlgl.h"
 #include <algorithm>
@@ -7,6 +8,7 @@
 #include <cstdio>
 
 static void WLog(const char* msg) {
+    if (!DevArgs::DebugTools()) return;
     FILE* f = fopen("weapon_debug.txt", "a");
     if (f) { fprintf(f, "%s\n", msg); fflush(f); fclose(f); }
 }

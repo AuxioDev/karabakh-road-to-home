@@ -1,4 +1,5 @@
 #include "game/Game.h"
+#include "core/DevArgs.h"
 #include "game/Props.h"
 #include "core/Audio.h"
 #include "raymath.h"
@@ -391,7 +392,7 @@ void Game::ContinueFromSave() {
             break;
     }
 
-    DisableCursor();
+    CaptureCursor();
 }
 
 void Game::Open() {
@@ -425,7 +426,30 @@ void Game::Open() {
     cutscene.Load("act1_kitchen", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
 
-    DisableCursor();
+    CaptureCursor();
+}
+
+void Game::OpenBattle() {
+    Open();
+    cutscene.Skip();
+    while (cutscene.IsActive()) cutscene.Update(0.1f);   // Skip() only starts the fade-out
+    narrativeStage = NarrativeStage::BATTLE;
+
+    const DevArgs::Args& dev = DevArgs::Get();
+    if (dev.hasView) {
+        player.Init({ dev.viewX, level.HeightAt(dev.viewX, dev.viewZ), dev.viewZ },
+                    dev.viewYaw, level.Extent());
+        player.pitch = dev.viewPitch;
+    }
+}
+
+void Game::CaptureCursor() {
+    if (!DevArgs::Get().Unattended()) DisableCursor();
+}
+
+void Game::ReleaseCursor() {
+    // EnableCursor() also recentres the OS pointer, so skip it if it was never captured.
+    if (!DevArgs::Get().Unattended()) EnableCursor();
 }
 
 void Game::AdvanceNarrative() {
@@ -472,7 +496,7 @@ void Game::ContinueAfterSignature() {
     narrativeStage       = NarrativeStage::LIVINGROOM;
     cutscene.Load("act2_livingroom", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
-    DisableCursor();   // back to cutscenes/gameplay — undoes Story's EnableCursor()
+    CaptureCursor();   // back to cutscenes/gameplay — undoes Story's EnableCursor()
     SaveCheckpoint();
 }
 
@@ -506,7 +530,7 @@ void Game::OnTrigger(const std::string& id) {
 }
 
 void Game::HandleShooting() {
-    bool wantFire   = IsMouseButtonDown(MOUSE_LEFT_BUTTON);
+    bool wantFire   = IsMouseButtonDown(MOUSE_LEFT_BUTTON) || DevArgs::Get().autofire;
     bool wantReload = IsKeyPressed(config->keyReload);
 
     if (wantReload) weapon.StartReload();
@@ -592,13 +616,13 @@ void Game::GoToMenu() {
     paused       = false;
     dead         = false;
     returnToMenu = true;
-    EnableCursor();
+    ReleaseCursor();
 }
 
 void Game::Update(float dt) {
     Audio::UpdateMusic();   // must be pumped every frame regardless of state
 
-    if (IsKeyPressed(KEY_F1)) debugMenuOpen = !debugMenuOpen;
+    if (DevArgs::DebugTools() && IsKeyPressed(KEY_F1)) debugMenuOpen = !debugMenuOpen;
     if (debugMenuOpen) {
         static const char* kSceneIds[7] = {
             "act1_kitchen", "act2_livingroom", "act2_boulevard", "act3_truck",
@@ -698,7 +722,10 @@ void Game::Update(float dt) {
         // instead of always restarting the entire narrative chain from Act I
         // — dying during Act III's battle used to send the player all the
         // way back to the kitchen.
-        if (IsKeyPressed(KEY_ENTER)) ContinueFromSave();
+        if (IsKeyPressed(KEY_ENTER)) {
+            if (DevArgs::Get().stage == "battle") OpenBattle();
+            else                                  ContinueFromSave();
+        }
         if (IsKeyPressed(KEY_M))     GoToMenu();
         return;
     }
@@ -707,8 +734,8 @@ void Game::Update(float dt) {
 
     if (IsKeyPressed(config->keyPause)) {
         paused = !paused;
-        if (paused) EnableCursor();
-        else        DisableCursor();
+        if (paused) ReleaseCursor();
+        else        CaptureCursor();
     }
 
     if (paused) {
@@ -735,7 +762,7 @@ void Game::Update(float dt) {
 
     if (!player.IsAlive()) {
         dead = true;
-        EnableCursor();
+        ReleaseCursor();
     }
 }
 
@@ -749,7 +776,7 @@ void Game::Draw() {
 
     if (debugMenuOpen) {
         DrawDebugSceneMenu();
-        EndDrawing();
+        DevArgs::EndFrame();
         return;
     }
 
@@ -758,13 +785,13 @@ void Game::Draw() {
     if (narrativeStage == NarrativeStage::AWAIT_SIGNATURE ||
         narrativeStage == NarrativeStage::AWAIT_EPILOGUE) {
         ClearBackground(BLACK);
-        EndDrawing();
+        DevArgs::EndFrame();
         return;
     }
 
     if (cutscene.IsActive()) {
         DrawCutscene();
-        EndDrawing();
+        DevArgs::EndFrame();
         return;
     }
 
@@ -835,7 +862,7 @@ void Game::Draw() {
     if (paused) DrawPauseOverlay();
     if (dead)   DrawDeathScreen();
 
-    EndDrawing();
+    DevArgs::EndFrame();
 }
 
 void Game::DrawDeathScreen() {

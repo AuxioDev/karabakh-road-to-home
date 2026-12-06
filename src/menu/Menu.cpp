@@ -1,4 +1,5 @@
 #include "menu/Menu.h"
+#include "core/DevArgs.h"
 #include "core/SaveSystem.h"
 #include "raymath.h"
 
@@ -214,7 +215,7 @@ void Menu::Draw() {
     if (quitDialogVisible || dialogAlpha > 0.0f)
         DrawQuitDialog();
 
-    EndDrawing();
+    DevArgs::EndFrame();
 }
 
 void Menu::DrawScene() {

@@ -19,6 +19,7 @@ public:
     ~Game();
 
     void Open();        // call each time the PLAYING state is entered
+    void OpenBattle();  // dev launch (--stage battle): straight into gameplay
     void Update(float dt);
     void Draw();
 
@@ -73,6 +74,8 @@ private:
     void DrawDeathScreen();
     void DrawCutscene();
     void DrawDebugSceneMenu();
+    void CaptureCursor();   // DisableCursor(), except in unattended dev runs
+    void ReleaseCursor();
     void GoToMenu();    // cleanly exit play state back to the main menu
 
     // Called the instant a narrative-chain cutscene finishes (see Update()).

@@ -3,6 +3,9 @@
 #include "core/GameConfig.h"
 #include "core/ConfigIO.h"
 #include "core/Audio.h"
+#include "core/DevArgs.h"
+#include "core/SaveSystem.h"
+#include "dev/SelfTest.h"
 #include "menu/Menu.h"
 #include "screens/SettingsScreen.h"
 #include "screens/CreditsScreen.h"
@@ -10,16 +13,28 @@
 #include "game/Game.h"
 #include <cmath>
 
-int main() {
+int main(int argc, char** argv) {
+    if (!DevArgs::Parse(argc, argv)) return 2;
+    const DevArgs::Args& dev = DevArgs::Get();
+    if (dev.selftest) return SelfTest::Run() == 0 ? 0 : 1;
+    if (dev.any) SaveSystem::DisableWrites();   // dev runs never touch the user's save
+
+    // Don't steal focus from whoever is at the desktop during a screenshot run.
+    if (dev.Unattended()) SetConfigFlags(FLAG_WINDOW_UNFOCUSED);
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
-    InitWindow(1920, 1080, "Karabakh: The Road Home");
+    InitWindow(dev.windowed ? dev.width : 1920, dev.windowed ? dev.height : 1080,
+               "Karabakh: The Road Home");
+    if (dev.hasSeed) SetRandomSeed(dev.seed);   // after InitWindow, which reseeds from the clock
     Audio::Init();
 
-    int monitor = GetCurrentMonitor();
-    int W = GetMonitorWidth(monitor);
-    int H = GetMonitorHeight(monitor);
-    SetWindowSize(W, H);
-    ToggleFullscreen();
+    int W = dev.width, H = dev.height;
+    if (!dev.windowed) {
+        int monitor = GetCurrentMonitor();
+        W = GetMonitorWidth(monitor);
+        H = GetMonitorHeight(monitor);
+        SetWindowSize(W, H);
+        ToggleFullscreen();
+    }
 
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
@@ -37,7 +52,15 @@ int main() {
         StoryPhase     storyPhase = StoryPhase::SIGNATURE;
         Game           game(W, H, &config);
 
+        if (dev.stage == "battle") {
+            game.OpenBattle();
+            state = GameState::PLAYING;
+        }
+        const double loopStart = GetTime();
+
         while (!WindowShouldClose() && state != GameState::QUIT) {
+            if (dev.quitAfter >= 0.f && GetTime() - loopStart >= dev.quitAfter) break;
+
             // raylib measures GetFrameTime() from the *previous* EndDrawing()
             // call, and CORE.Time.previous is stamped at InitWindow() — so
             // the very first frame's dt covers Game's entire (multi-second,
@@ -95,7 +118,7 @@ int main() {
                     settings.Draw();
                     if (settings.ShouldClose()) {
                         settings.ResetClose();
-                        ConfigIO::Save("data/config.ini", config);
+                        if (!dev.any) ConfigIO::Save("data/config.ini", config);
                         state = GameState::MAIN_MENU;
                         menu.SuppressEscOnce();
                     }
@@ -146,10 +169,10 @@ int main() {
             }
         }
 
-        ConfigIO::Save("data/config.ini", config);
+        if (!dev.any) ConfigIO::Save("data/config.ini", config);
     }
 
     Audio::Shutdown();
     CloseWindow();
-    return 0;
+    return DevArgs::ShotOk() ? 0 : 1;
 }
