@@ -61,6 +61,11 @@ namespace Props {
     void DrawRockCluster(Vector3 floorPos, float w, float d, float h, unsigned int seed);
     void DrawSandbagWall(Vector3 floorPos, float w, float d, float h, float yawDeg, unsigned int seed);
     void DrawRubblePile(Vector3 floorPos, float w, float d, float h, unsigned int seed);
+    // Cracked, plaster-shedding wall; ragged top never lower than h.
+    void DrawRuinWall(Vector3 floorPos, float w, float d, float h, unsigned int seed);
+    // Cargo truck stand-in until M939Truck.glb is placed: 7 m along X, tilted
+    // about X by rollDeg.
+    void DrawTruckPlaceholder(Vector3 floorPos, float rollDeg);
 
     // Small non-collider scatter (Level::PlaceDecor) — pure ground clutter,
     // never checked against for movement/LOS, so density is free to be

@@ -147,7 +147,7 @@ static RayCollision RaycastTerrain(const Level& level, Ray ray, float maxDist) {
 RayCollision Level::Raycast(Ray ray, float maxDist) const {
     RayCollision best = {};
     best.distance = maxDist;
-    for (const auto& box : colliders) {
+    for (const auto& box : covers) {
         RayCollision hit = GetRayCollisionBox(ray, box);
         if (hit.hit && hit.distance < best.distance) best = hit;
     }
@@ -244,36 +244,56 @@ static const Color C_COVER = { 66, 58, 40, 255 };
 
 void Level::PlaceProps() {
     props.clear();
-    colliders.clear();
+    covers.clear();
 
-    // Scattered cover (rocks / sandbag emplacements / rubble) across the
-    // valley floor. `kind` is purely which Props::Draw* draws it (see
-    // Level::Draw) — the collider footprint below is identical regardless.
+    // Layout and the reasons for it: docs/production/02-level-design.md 6.2.
+    // Heights: 1.2 m (shoot over, crouch behind) or 2.4 m (blocks sight).
+    // Never 1.35-1.8 m: the player would see over it and not be seen.
     struct CoverDef { float x, z, w, d, h; int kind; };
-    const CoverDef covers[] = {
-        {  -8.f,   4.f, 3.0f, 1.4f, 1.3f, 0 },   // rock
-        {   9.f,   2.f, 2.6f, 1.6f, 1.2f, 1 },   // sandbags
-        {   0.f,  -6.f, 1.4f, 3.4f, 1.3f, 1 },   // sandbags — forward centre position
-        { -16.f, -12.f, 3.6f, 1.4f, 1.5f, 2 },   // rubble
-        {   1.f, -12.f, 4.2f, 1.4f, 1.4f, 0 },   // rock
-        {  16.f, -13.f, 3.6f, 1.4f, 1.5f, 2 },   // rubble
-        {  -9.f, -22.f, 2.2f, 2.2f, 1.7f, 1 },   // sandbags
-        {   9.f, -22.f, 2.2f, 2.2f, 1.7f, 1 },   // sandbags
-        {   0.f, -28.f, 5.0f, 1.4f, 1.3f, 0 },   // rock
-        { -24.f,  -2.f, 2.4f, 2.4f, 1.8f, 2 },   // rubble
-        {  24.f,  -4.f, 2.4f, 2.4f, 1.8f, 0 },   // rock
+    static const CoverDef kCovers[] = {
+        // Approach and orchard
+        {  -3.f,   38.f,  4.0f, 0.5f, 1.2f, 1 },   // K1
+        {   4.f,   31.f,  3.0f, 1.2f, 1.2f, 0 },   // K2
+        {  -5.f,   24.f,  3.0f, 0.5f, 1.2f, 1 },   // K3
+        {   3.f,   19.f,  3.4f, 1.4f, 1.2f, 2 },   // K4
+        {  -6.f,    8.f,  3.0f, 1.2f, 1.2f, 0 },   // K5
+        {   7.f,    6.f,  3.0f, 1.2f, 1.2f, 0 },   // K6
+        // Ruined house: one opening south, two north
+        {  -5.5f,  -1.f,  5.0f, 0.5f, 2.4f, 3 },   // V1
+        {   4.5f,  -1.f,  5.0f, 0.5f, 2.4f, 3 },   // V2
+        {  -8.f,   -5.f,  0.5f, 8.0f, 2.4f, 3 },   // V3
+        {   7.f,   -5.f,  0.5f, 8.0f, 2.4f, 3 },   // V4
+        {  -0.25f, -9.f,  7.5f, 0.5f, 2.4f, 3 },   // V5
+        // Yard
+        {  -6.f,  -13.f,  3.0f, 0.5f, 1.2f, 1 },   // K7
+        {   6.f,  -13.f,  3.0f, 0.5f, 1.2f, 1 },   // K8
+        {  -1.f,  -19.f,  4.0f, 1.4f, 1.2f, 2 },   // K9
+        {  -4.f,  -25.f,  3.0f, 1.2f, 1.2f, 0 },   // K10
+        {   5.f,  -26.f,  3.0f, 1.2f, 1.2f, 0 },   // K11
+        { -20.f,  -17.f,  4.0f, 1.4f, 2.4f, 2 },   // H1
+        {  18.f,  -19.f,  4.0f, 1.4f, 2.4f, 2 },   // H2
+        // Nest
+        {  -9.f,  -30.f,  4.0f, 1.2f, 1.2f, 2 },   // P
+        {   0.f,  -42.f,  4.0f, 0.5f, 1.2f, 1 },   // N
+        // The truck in the ditch by the start
+        {   6.f,   55.f,  7.0f, 3.0f, 3.0f, 4 },   // T
     };
-    for (const auto& c : covers) {
-        float gy = HeightAt(c.x, c.z);
-        LevelProp p {
-            { { c.x - c.w * 0.5f, gy,        c.z - c.d * 0.5f },
-              { c.x + c.w * 0.5f, gy + c.h,  c.z + c.d * 0.5f } },
-            C_COVER,
-            c.kind
-        };
-        props.push_back(p);
-        colliders.push_back(p.bounds);
+    for (const auto& c : kCovers) {
+        float hw = c.w * 0.5f, hd = c.d * 0.5f;
+        float gy = HeightAt(c.x, c.z), low = gy;   // reach the ground at every corner
+        for (float sx : { -hw, hw })
+            for (float sz : { -hd, hd }) low = fminf(low, HeightAt(c.x + sx, c.z + sz));
+        props.push_back({ { { c.x - hw, low,      c.z - hd },
+                            { c.x + hw, gy + c.h, c.z + hd } }, C_COVER, c.kind });
+        covers.push_back(props.back().bounds);
     }
+
+    const float kFar = 200.f;
+    blockers = covers;
+    blockers.push_back({ { -kFar, -kFar, -kFar }, { kMinX, kFar,  kFar } });
+    blockers.push_back({ { kMaxX, -kFar, -kFar }, {  kFar, kFar,  kFar } });
+    blockers.push_back({ { -kFar, -kFar, -kFar }, {  kFar, kFar, kMinZ } });
+    blockers.push_back({ { -kFar, -kFar, kMaxZ }, {  kFar, kFar,  kFar } });
 }
 
 // Non-collider ground clutter — bushes, dead trees, small rocks — scattered
@@ -292,6 +312,14 @@ void Level::PlaceDecor() {
         float z = (v * 2.f - 1.f) * terrainExtent * 0.92f;
         float y = HeightAt(x, z);
 
+        // Keep the combat corridor clear: a bush there looks like cover and isn't.
+        if (fabsf(x) < 10.f && z > -40.f && z < 50.f) continue;
+        bool overlaps = false;
+        for (const auto& b : covers)
+            overlaps = overlaps || (x > b.min.x - 1.f && x < b.max.x + 1.f &&
+                                    z > b.min.z - 1.f && z < b.max.z + 1.f);
+        if (overlaps) continue;
+
         // Bias by normalized height: bushes on the flatter valley floor,
         // small rocks and dead trees more common on the higher slopes —
         // mirrors TerrainColor's own height bands so clutter matches the
@@ -303,12 +331,19 @@ void Level::PlaceDecor() {
         else if (hNorm < 0.60f) kind = (kindRoll < 0.40f) ? 0 : (kindRoll < 0.75f ? 1 : 2);
         else                    kind = (kindRoll < 0.55f) ? 2 : 1;   // rock-heavy, occasional dead tree
 
+        // No other trees on the northern slope: the landmark stands alone.
+        if (kind == 1 && z < -30.f) kind = 2;
+
         float scale = 0.7f + Hash2(i * 7 + 5, 61) * 0.7f;
         float yaw   = Hash2(i * 11 + 9, 29) * 360.f;
         unsigned int seed = (unsigned int)(i * 2654435761u + 1);
 
         decor.push_back({ { x, y, z }, scale, yaw, kind, seed });
     }
+
+    // Landmark: the dead tree above the nest, a little left of the
+    // house as seen from the start.
+    decor.push_back({ { -5.f, HeightAt(-5.f, -51.f), -51.f }, 5.5f, 0.f, 1, 4u });
 }
 
 void Level::LoadTestLevel() {
@@ -320,21 +355,25 @@ void Level::LoadTestLevel() {
     PlaceProps();
     PlaceDecor();
 
-    // Player starts on the valley floor, facing north (-Z) into the basin.
-    playerSpawn = { { 0.f, HeightAt(0.f, 30.f), 30.f }, 180.f };
+    // On the south slope by the truck, the whole route in view. It is too steep
+    // to climb back up: from here the only way is down.
+    playerSpawn = { { 0.f, HeightAt(0.f, 53.f), 53.f }, 180.f };
 
-    // Enemy positions sit on the terrain (Y resolved each spawn).
-    enemySpawns = {
-        { { -15.f, HeightAt(-15.f, -6.f),  -6.f },  90.f },
-        { {  15.f, HeightAt( 15.f, -8.f),  -8.f }, 270.f },
-        { {   0.f, HeightAt(  0.f, -24.f),-24.f }, 180.f },
-        { { -22.f, HeightAt(-22.f,-16.f), -16.f }, 120.f },
-        { {  22.f, HeightAt( 22.f,-18.f), -18.f }, 240.f },
+    // Each walks 8 m along its yaw and back (Game::SpawnEnemies). A shot is
+    // heard at 80 m, so in the orchard the first one wakes all five, and the
+    // yard comes round the house. Stand-in until the waves are triggered.
+    auto post = [&](float x, float z, float yaw) {
+        enemySpawns.push_back({ { x, HeightAt(x, z), z }, yaw, 30.f });
     };
+    post( -6.f,   6.f,  50.f);   // orchard pair
+    post(  7.f,   4.f, 310.f);
+    post( -4.f, -27.f,   0.f);   // yard
+    post(  5.f, -28.f,   0.f);
+    post(  8.f, -22.f, 270.f);
 
-    // Story trigger near the centre of the valley.
+    // Inside the house.
     triggers.push_back({
-        { { -6.f, 0.f, -8.f }, { 6.f, 6.f, -2.f } },
+        { { -8.f, 0.f, -9.f }, { 7.f, 6.f, -1.f } },
         "zone_alpha"
     });
 }
@@ -360,6 +399,14 @@ void Level::Draw() const {
         switch (p.kind) {
             case 1:  Props::DrawSandbagWall(floorPos, w, d, h, 0.f, seed); break;
             case 2:  Props::DrawRubblePile(floorPos, w, d, h, seed);       break;
+            case 3:  Props::DrawRuinWall(floorPos, w, d, h, seed);         break;
+            case 4: {
+                // Tilted with the slope it slid down, long side along X.
+                Vector3 at   = { floorPos.x, HeightAt(floorPos.x, floorPos.z), floorPos.z };
+                float   rise = HeightAt(at.x, at.z + 1.f) - HeightAt(at.x, at.z - 1.f);
+                Props::DrawTruckPlaceholder(at, -RAD2DEG * atan2f(rise, 2.f));
+                break;
+            }
             default: Props::DrawRockCluster(floorPos, w, d, h, seed);      break;
         }
     }

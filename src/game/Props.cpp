@@ -2,6 +2,7 @@
 #include "raymath.h"
 #include "rlgl.h"
 #include <cmath>
+#include <initializer_list>
 
 // Deterministic 0..1 hash — same (seed,i) always gives the same value, so a
 // prop's "random" shape variant is stable across frames without storing any
@@ -12,6 +13,31 @@ static float Hash01(unsigned int seed, int i) {
     n = (n ^ (n >> 13)) * 1274126177u;
     n =  n ^ (n >> 16);
     return (float)(n & 0x7fffffffu) / (float)0x7fffffff;
+}
+
+static Color Shade(Color c, float k) {
+    return { (unsigned char)Clamp(c.r * k, 0.f, 255.f), (unsigned char)Clamp(c.g * k, 0.f, 255.f),
+             (unsigned char)Clamp(c.b * k, 0.f, 255.f), c.a };
+}
+
+// Blocks side by side along X that together fill a w x d x h box, so what
+// stops a bullet is also what the player sees.
+static void DrawBlockRow(Vector3 floorPos, float w, float d, float h, float blockLen,
+                         float maxTurn, Color base, unsigned int seed) {
+    int   n    = (int)fmaxf(2.f, w / blockLen + 0.5f);
+    float step = w / n;
+    for (int i = 0; i < n; i++) {
+        float bh = h * (0.90f + 0.12f * Hash01(seed, i * 6 + 100));
+        float bd = d * (0.88f + 0.12f * Hash01(seed, i * 6 + 101));
+        rlPushMatrix();
+        rlTranslatef(floorPos.x - w * 0.5f + (i + 0.5f) * step, floorPos.y + bh * 0.5f - 0.1f, floorPos.z);
+        rlRotatef((Hash01(seed, i * 6 + 102) - 0.5f) * 2.f * maxTurn, 0.f, 1.f, 0.f);
+        rlRotatef((Hash01(seed, i * 6 + 103) - 0.5f) * maxTurn, 0.f, 0.f, 1.f);
+        DrawCube({ 0.f, 0.f, 0.f }, step * 1.06f, bh + 0.2f, bd,
+                 Shade(base, 0.82f + 0.3f * Hash01(seed, i * 6 + 104)));
+        DrawCubeWires({ 0.f, 0.f, 0.f }, step * 1.06f, bh + 0.2f, bd, { 40, 38, 34, 90 });
+        rlPopMatrix();
+    }
 }
 
 namespace Props {
@@ -194,14 +220,17 @@ void DrawChevron(Vector3 pos, float yawDeg, float scale, Color patchColor) {
 
 void DrawRockCluster(Vector3 floorPos, float w, float d, float h, unsigned int seed) {
     Color rockBase = { 96, 92, 84, 255 };
+    DrawBlockRow(floorPos, w, d, h, 1.1f, 9.f, rockBase, seed);
 
+    // Loose stones around the foot of it.
+    h *= 0.45f;
     const int n = 5;
     for (int i = 0; i < n; i++) {
         float rx = (Hash01(seed, i * 3 + 0) - 0.5f) * w * 0.7f;
         float rz = (Hash01(seed, i * 3 + 1) - 0.5f) * d * 0.7f;
         float rs = 0.55f + Hash01(seed, i * 3 + 2) * 0.5f;
         float bh = h * rs;
-        float bw = w * (0.35f + 0.25f * rs);
+        float bw = d * (0.35f + 0.25f * rs);
         float bd = d * (0.35f + 0.25f * rs);
         float tiltY = Hash01(seed, i * 7 + 1) * 360.f;
         float tiltX = (Hash01(seed, i * 7 + 2) - 0.5f) * 18.f;
@@ -228,22 +257,28 @@ void DrawSandbagWall(Vector3 floorPos, float w, float d, float h, float yawDeg, 
     rlTranslatef(floorPos.x, floorPos.y, floorPos.z);
     rlRotatef(yawDeg, 0.f, 1.f, 0.f);
 
-    float bagDiam = fminf(d, 0.34f);
-    int   rows    = (int)fmaxf(1.f, h / bagDiam);
-    float bagLen  = 0.40f;
-    int   count   = (int)fmaxf(2.f, w / bagLen);
+    // Courses of bags filling w x d x h exactly: the collider is the same box.
+    int   rows   = (int)fmaxf(1.f, h / 0.28f + 0.5f);
+    int   count  = (int)fmaxf(2.f, w / 0.55f + 0.5f);
+    float rowH   = h / rows;
+    float bagLen = w / count;
 
     for (int r = 0; r < rows; r++) {
-        float y        = bagDiam * (r + 0.5f);
-        float stagger  = (r % 2) ? bagLen * 0.5f : 0.f;
-        for (int i = 0; i < count; i++) {
-            float x = -w * 0.5f + stagger + i * bagLen + bagLen * 0.5f;
-            if (x > w * 0.5f - bagLen * 0.3f) continue;
-            float sag = Hash01(seed, r * 31 + i) * 0.02f;
-            Color c   = ((i + r) % 2 == 0) ? bagA : bagB;
-            Vector3 a = { x - bagLen * 0.42f, y - sag, 0.f };
-            Vector3 b = { x + bagLen * 0.42f, y - sag, 0.f };
-            DrawCylinderEx(a, b, bagDiam * 0.48f, bagDiam * 0.44f, 8, c);
+        // Odd courses are shifted half a bag, with half bags at the ends.
+        int bags = (r % 2) ? count + 1 : count;
+        for (int i = 0; i < bags; i++) {
+            float x0 = -w * 0.5f + (i - ((r % 2) ? 0.5f : 0.f)) * bagLen;
+            float x1 = fminf(x0 + bagLen, w * 0.5f);
+            x0 = fmaxf(x0, -w * 0.5f);
+            Color c = Shade((i + r) % 2 ? bagA : bagB, 0.88f + 0.24f * Hash01(seed, r * 31 + i));
+            float mid = (x0 + x1) * 0.5f, half = (x1 - x0) * 0.5f + 0.02f;
+            rlPushMatrix();
+            rlTranslatef(mid, rowH * (r + 0.5f), 0.f);
+            rlScalef(1.f, rowH * 0.58f, d * 0.5f);
+            // Two tapered halves: a stuffed bag, pinched at the seams.
+            DrawCylinderEx({ -half, 0.f, 0.f }, { 0.f, 0.f, 0.f }, 0.78f, 1.f, 10, c);
+            DrawCylinderEx({ 0.f, 0.f, 0.f }, { half, 0.f, 0.f }, 1.f, 0.78f, 10, c);
+            rlPopMatrix();
         }
     }
     rlPopMatrix();
@@ -251,6 +286,7 @@ void DrawSandbagWall(Vector3 floorPos, float w, float d, float h, float yawDeg, 
 
 void DrawRubblePile(Vector3 floorPos, float w, float d, float h, unsigned int seed) {
     Color concrete = { 118, 114, 106, 255 };
+    DrawBlockRow(floorPos, w, d, h, 0.8f, 5.f, Shade(concrete, 0.82f), seed);
 
     const int n = 6;
     for (int i = 0; i < n; i++) {
@@ -259,7 +295,7 @@ void DrawRubblePile(Vector3 floorPos, float w, float d, float h, unsigned int se
         float slabW  = w * (0.25f + Hash01(seed, i * 5 + 2) * 0.35f);
         float slabD  = d * (0.25f + Hash01(seed, i * 5 + 3) * 0.35f);
         float slabT  = h * (0.12f + Hash01(seed, i * 5 + 4) * 0.10f);
-        float by     = h * Hash01(seed, i * 9 + 1) * 0.6f;
+        float by     = h * Hash01(seed, i * 9 + 1) * 0.8f;
         float tiltZ  = (Hash01(seed, i * 9 + 2) - 0.5f) * 40.f;
         float tiltX  = (Hash01(seed, i * 9 + 3) - 0.5f) * 30.f;
         float rotY   = Hash01(seed, i * 9 + 4) * 360.f;
@@ -276,6 +312,77 @@ void DrawRubblePile(Vector3 floorPos, float w, float d, float h, unsigned int se
         DrawCube({ 0.f, 0.f, 0.f }, slabW, slabT, slabD, c);
         rlPopMatrix();
     }
+}
+
+void DrawRuinWall(Vector3 floorPos, float w, float d, float h, unsigned int seed) {
+    const Color plaster = { 168, 156, 132, 255 };
+    const Color stone   = { 116, 104, 86, 255 };
+    const Color crack   = { 58, 52, 44, 255 };
+
+    bool  alongX = w >= d;
+    float len    = alongX ? w : d, thick = alongX ? d : w;
+
+    rlPushMatrix();
+    rlTranslatef(floorPos.x, floorPos.y, floorPos.z);
+    if (!alongX) rlRotatef(90.f, 0.f, 1.f, 0.f);
+
+    DrawCube({ 0.f, h * 0.5f, 0.f }, len, h, thick, plaster);
+    DrawCube({ 0.f, 0.2f, 0.f }, len + 0.04f, 0.5f, thick + 0.06f, stone);   // footing
+
+    // Ragged top: bare masonry broken off at different heights.
+    int   n    = (int)(len / 0.5f);
+    float step = len / n;
+    for (int i = 0; i < n; i++) {
+        float t = 0.06f + 0.5f * Hash01(seed, i + 10) * Hash01(seed, i / 3 + 60);
+        DrawCube({ -len * 0.5f + (i + 0.5f) * step, h + t * 0.5f, 0.f }, step, t, thick * 0.9f,
+                 Shade(stone, 0.85f + 0.3f * Hash01(seed, i + 30)));
+    }
+
+    // Both faces: patches of fallen plaster, then a crack zigzagging down.
+    for (int side = -1; side <= 1; side += 2) {
+        int   k = side < 0 ? 200 : 300;
+        float z = side * thick * 0.5f;
+        for (int i = 0; i < (int)(len * 0.6f) + 1; i++) {
+            float pw = 0.4f + 0.7f * Hash01(seed, k + i * 4), ph = 0.3f + 0.6f * Hash01(seed, k + i * 4 + 1);
+            float x  = (Hash01(seed, k + i * 4 + 2) - 0.5f) * (len - pw);
+            float y  = 0.45f + ph * 0.5f + Hash01(seed, k + i * 4 + 3) * (h - ph - 0.5f);
+            DrawCube({ x, y, z }, pw, ph, 0.03f, stone);
+        }
+        for (int c = 0; c < 1 + (int)(len / 4.f); c++) {
+            float x = (Hash01(seed, k + 60 + c) - 0.5f) * (len - 1.2f), y = h;
+            for (int i = 0; i < 5; i++) {
+                float nx = x + (Hash01(seed, k + 70 + c * 8 + i) - 0.5f) * 0.6f;
+                float ny = y - h * 0.16f;
+                DrawCylinderEx({ x, y, z }, { nx, ny, z }, 0.035f - i * 0.005f, 0.03f - i * 0.005f, 4, crack);
+                x = nx;
+                y = ny;
+            }
+        }
+    }
+    rlPopMatrix();
+}
+
+void DrawTruckPlaceholder(Vector3 floorPos, float rollDeg) {
+    const Color body  = { 74, 78, 54, 255 };
+    const Color dark  = { 34, 34, 30, 255 };
+    const Color cloth = { 92, 92, 66, 255 };
+
+    rlPushMatrix();
+    rlTranslatef(floorPos.x, floorPos.y - 0.15f, floorPos.z);   // wheels dug in
+    rlRotatef(rollDeg, 1.f, 0.f, 0.f);
+
+    DrawCube({ 0.f, 0.85f, 0.f }, 6.8f, 0.25f, 1.0f, dark);               // frame
+    DrawCube({ 1.1f, 1.95f, 0.f }, 4.4f, 1.95f, 2.2f, cloth);             // covered bed
+    DrawCubeWires({ 1.1f, 1.95f, 0.f }, 4.4f, 1.95f, 2.2f, dark);
+    DrawCube({ 1.1f, 1.2f, 0.f }, 4.5f, 0.5f, 2.3f, body);
+    DrawCube({ -1.8f, 1.65f, 0.f }, 1.3f, 1.4f, 2.1f, body);              // cab
+    DrawCube({ -1.8f, 1.95f, 0.f }, 1.34f, 0.5f, 1.8f, dark);             // side/front glass
+    DrawCube({ -2.45f, 1.95f, 0.f }, 0.06f, 0.5f, 1.8f, dark);
+    DrawCube({ -2.9f, 1.3f, 0.f }, 1.0f, 0.75f, 1.6f, body);              // hood
+    for (float x : { -2.8f, 1.2f, 2.5f })
+        for (float z : { -1.0f, 1.0f })
+            DrawCylinderEx({ x, 0.5f, z - 0.16f }, { x, 0.5f, z + 0.16f }, 0.52f, 0.52f, 14, dark);
+    rlPopMatrix();
 }
 
 void DrawBush(Vector3 basePos, float scale, unsigned int seed) {

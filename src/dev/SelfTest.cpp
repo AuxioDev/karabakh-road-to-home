@@ -64,15 +64,15 @@ void ShootAndSee(const Level& level, Vector3 from, Vector3 at, bool& damaged, bo
 
 void TestRaycast(const Level& level) {
     bool dmg, seen;
-    // The 2.4 x 2.4 x 1.8 m rock at (24, -4), player to the south.
-    ShootAndSee(level, OnGround(level, 24.f, 12.f), OnGround(level, 24.f, -6.f), dmg, seen);
-    Check("enemy behind rock: no damage, no sight", !dmg && !seen, "damaged=%d seen=%d", dmg, seen);
-    ShootAndSee(level, OnGround(level, 20.f, 12.f), OnGround(level, 20.f, -6.f), dmg, seen);
+    // H1, the 4 x 1.4 x 2.4 m rubble at (-20, -17), player to the south.
+    ShootAndSee(level, OnGround(level, -20.f, -1.f), OnGround(level, -20.f, -19.f), dmg, seen);
+    Check("enemy behind rubble: no damage, no sight", !dmg && !seen, "damaged=%d seen=%d", dmg, seen);
+    ShootAndSee(level, OnGround(level, -14.f, -1.f), OnGround(level, -14.f, -19.f), dmg, seen);
     Check("same distance, clear line: both work", dmg && seen, "damaged=%d seen=%d", dmg, seen);
 
     Combat::BulletHit wall = Combat::TraceBullet(
-        Toward(OnGround(level, 24.f, 12.f, 1.75f), OnGround(level, 24.f, -6.f, 1.1f)), 300.f, level, {});
-    Check("bullet lands on the rock face", wall.hit && fabsf(wall.point.z + 2.8f) < 0.05f, "z=%.2f", wall.point.z);
+        Toward(OnGround(level, -20.f, -1.f, 1.75f), OnGround(level, -20.f, -19.f, 1.1f)), 300.f, level, {});
+    Check("bullet lands on the rubble face", wall.hit && fabsf(wall.point.z + 16.3f) < 0.05f, "z=%.2f", wall.point.z);
 
     // Terrain only: walk over random pairs, keep one blocked by a hill and
     // confirm by brute-force height sampling that the hill is really there.
@@ -85,7 +85,7 @@ void TestRaycast(const Level& level) {
         if (d < 15.f || d > 45.f) continue;
         Vector3 ea = { a.x, a.y + 1.75f, a.z }, cb = { b.x, b.y + 1.1f, b.z };
         bool box = false;
-        for (const auto& c : level.Colliders()) {
+        for (const auto& c : level.Covers()) {
             Vector3 p = { 3.f, 3.f, 3.f };
             BoundingBox big = { Vector3Subtract(c.min, p), Vector3Add(c.max, p) };
             RayCollision rc = GetRayCollisionBox(Toward(ea, cb), big);
@@ -200,7 +200,7 @@ void TestMovement(const Level& level) {
                 in.jump = style % 2 == 1;
                 for (int i = 0; i < 60 * 60; i++) {
                     if (style >= 2) p.yaw = h * 5.f + ((i / 90) % 2 ? 55.f : -55.f);
-                    p.Update(dt, cfg, in, level.Colliders(), land);
+                    p.Update(dt, cfg, in, level.Covers(), land);   // slope alone, no edge
                 }
                 highest  = fmaxf(highest, level.HeightAt(p.foot.x, p.foot.z));
                 farthest = fmaxf(farthest, sqrtf(p.foot.x * p.foot.x + p.foot.z * p.foot.z));
@@ -231,7 +231,7 @@ void TestMovement(const Level& level) {
 // ── Row 4: enemy AI ──────────────────────────────────────────────────────────
 
 bool InsideCollider(const Level& level, Vector3 p) {
-    for (const auto& b : level.Colliders())
+    for (const auto& b : level.Covers())
         if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z) return true;
     return false;
 }
@@ -253,7 +253,7 @@ std::vector<Enemy> LevelEnemies(const Level& level) {   // as Game::SpawnEnemies
 // there, counted from the moment he becomes visible.
 float TimeToDie(const Level& level, int count, float dist, bool evasive, unsigned seed, int& maxTokens) {
     SetRandomSeed(seed);
-    Vector3 foot = OnGround(level, 0.f, 24.f);
+    Vector3 foot = OnGround(level, -16.f, 22.f);   // open ground, no cover between
     std::vector<Enemy> es(count);
     for (int i = 0; i < count; i++) {
         float a = DEG2RAD * (180.f + (i - (count - 1) * 0.5f) * 14.f);
@@ -352,36 +352,48 @@ void TestFights(const Level& level) {
     const float dt = 1.f / 60.f;
     std::vector<Combat::EnemyShot> shots;
 
-    // Sniping from the spawn point: one enemy dropped every 2 s.
-    {
-        int   worstShots = 1000;
+    // Sniping, one enemy dropped every 2 s with perfect aim: from the spawn
+    // slope (part of the yard is out of earshot there) and from K4 in the orchard.
+    struct Nest { const char* name; Vector3 foot; };
+    for (const Nest& n : { Nest{ "sniping from spawn draws return fire", level.playerSpawn.position },
+                           Nest{ "sniping from K4 draws return fire", OnGround(level, 3.f, 21.f) } }) {
+        int   worstShots = 1000, mostKills = 0;
         float worstAlert = 0.f, damage = 0.f;
+        EnemyTarget t = StandingTarget(n.foot);
         for (unsigned seed = 1; seed <= 20; seed++) {
             SetRandomSeed(seed);
             std::vector<Enemy> es = LevelEnemies(level);
-            EnemyTarget t = StandingTarget(level.playerSpawn.position);
+            std::vector<bool> hears;
+            for (auto& e : es) hears.push_back(Vector3Distance(e.position, t.eye) < Combat::kHearShotRange - 1.f);
             shots.clear();
             float alerted = 99.f;
             for (int f = 0; f < 60 * 10; f++) {
                 if (f % 120 == 0) {
                     for (auto& e : es) {
-                        Vector3 chest = { e.position.x, e.position.y + 1.1f, e.position.z };
-                        if (!e.IsAlive() || !level.LineClear(t.eye, chest)) continue;
+                        // Chest, or the head if that is all that shows over cover.
+                        Vector3 aim = { e.position.x, e.position.y + 1.1f, e.position.z };
+                        if (!level.LineClear(t.eye, aim)) aim.y += 0.6f;
+                        if (!e.IsAlive() || !level.LineClear(t.eye, aim)) continue;
                         for (int k = 0; k < 4; k++)
-                            Combat::FirePlayerBullet(Toward(t.eye, chest), 300.f, 34.f, level, es);
+                            Combat::FirePlayerBullet(Toward(t.eye, aim), 300.f, 34.f, level, es);
                         break;
                     }
                 }
                 damage += Combat::UpdateEnemies(dt, t, level, es, shots);
                 bool all = true;
-                for (auto& e : es) all = all && e.state != EnemyState::PATROL;
+                for (size_t i = 0; i < es.size(); i++)
+                    all = all && (!hears[i] || es[i].state != EnemyState::PATROL);
                 if (all) alerted = fminf(alerted, f * dt);
             }
+            int kills = 0;
+            for (auto& e : es) kills += !e.IsAlive();
+            mostKills  = kills > mostKills ? kills : mostKills;
             worstShots = (int)shots.size() < worstShots ? (int)shots.size() : worstShots;
             worstAlert = fmaxf(worstAlert, alerted);
         }
-        Check("sniping from spawn draws return fire", worstShots >= 8 && worstAlert < 1.f,
-              "20 runs: at least %d enemy shots, all alert in %.2f s, mean damage %.0f", worstShots, worstAlert, damage / 20.f);
+        Check(n.name, worstShots >= 8 && worstAlert < 1.f,
+              "20 runs: at least %d enemy shots, all in earshot alert in %.2f s, at most %d kills, mean damage %.0f",
+              worstShots, worstAlert, mostKills, damage / 20.f);
     }
 
     // Player keeps moving in and out of sight for a minute.
@@ -389,8 +401,8 @@ void TestFights(const Level& level) {
     for (unsigned seed = 1; seed <= 20; seed++) {
         SetRandomSeed(seed);
         std::vector<Enemy> es = LevelEnemies(level);
-        Vector3 spots[4] = { OnGround(level, -8.f, 6.5f), OnGround(level, 25.f, 0.f),
-                             OnGround(level, 0.f, 20.f), OnGround(level, -20.f, 10.f) };
+        Vector3 spots[4] = { OnGround(level, -5.f, 25.f), OnGround(level, 0.f, -5.f),      // K3, house,
+                             OnGround(level, 3.f, 20.5f), OnGround(level, -20.f, -19.f) };   // K4, H1
         std::vector<std::vector<float>> times(es.size());
         for (int f = 0; f < 60 * 60; f++) {
             std::vector<EnemyState> before;
@@ -418,13 +430,14 @@ void TestFights(const Level& level) {
 
     // Around every cover box, from 8 sides.
     int bad = 0, routes = 0;
-    for (const auto& b : level.Colliders()) {
+    for (const auto& b : level.Covers()) {
         float cx = (b.min.x + b.max.x) * 0.5f, cz = (b.min.z + b.max.z) * 0.5f;
         for (int k = 0; k < 8; k++) {
             float   a    = k * 45.f * DEG2RAD;
             Vector3 goal = OnGround(level, cx - sinf(a) * 5.f, cz - cosf(a) * 5.f);
             Vector3 from = OnGround(level, cx + sinf(a) * 5.f, cz + cosf(a) * 5.f);
             if (InsideCollider(level, goal) || InsideCollider(level, from)) continue;
+            if (fminf(goal.z, from.z) < Level::kMinZ || fmaxf(goal.z, from.z) > Level::kMaxZ) continue;
             std::vector<Enemy> es(1);
             es[0].Init(from, 0.f, { goal });
             es[0].sightRange = 0.f;
@@ -465,6 +478,160 @@ void TestFights(const Level& level) {
     printf("INFO  time to die: 1 at 15 m %.1f s; 2 at 8 m %.1f s; 2 at 35 m %.1f s; 2 at 15 m crouched %.1f s\n",
            MeanTimeToDie(level, 1, 15.f, false), MeanTimeToDie(level, 2, 8.f, false),
            MeanTimeToDie(level, 2, 35.f, false), MeanTimeToDie(level, 2, 15.f, true));
+}
+
+// ── Row 7: the blockout (02-level-design.md 6.2) ─────────────────────────────
+
+// Seconds for the real player to walk the route, or -1 at the first leg that
+// can't be walked (reported in badLeg).
+float WalkRoute(const Level& level, Vector3 start, const std::vector<Vector2>& route, bool sprint, int& badLeg) {
+    GameConfig  cfg;
+    PlayerInput in;
+    in.forward = true;
+    in.sprint  = sprint;
+    Player p;
+    p.Init(start, 180.f, level.Extent());
+    const float dt = 1.f / 60.f;
+    float       t  = 0.f;
+    for (size_t i = 0; i < route.size(); i++) {
+        float leg = 0.f;
+        while (hypotf(route[i].x - p.foot.x, route[i].y - p.foot.z) > 0.4f) {
+            p.yaw = RAD2DEG * atan2f(route[i].x - p.foot.x, route[i].y - p.foot.z);
+            p.Update(dt, cfg, in, level.Colliders(), [&](float x, float z) { return level.HeightAt(x, z); });
+            leg += dt;
+            if (leg > 15.f) { badLeg = (int)i; return -1.f; }
+        }
+        t += leg;
+    }
+    return t;
+}
+
+void TestBlockout(const Level& level) {
+    Vector3 start = level.playerSpawn.position;
+
+    // Start -> CP1 -> orchard -> house -> one of the north exits -> yard -> nest.
+    const std::vector<Vector2> toHouse = { { 0.f, 44.f }, { 0.f, 30.f }, { -1.f, 18.f }, { 0.f, 5.f }, { -0.5f, -5.f } };
+    const std::vector<Vector2> toNest  = { { 2.5f, -19.f }, { 0.f, -26.f }, { 0.f, -34.f }, { 0.f, -41.f } };
+    const std::vector<Vector2> exits[2] = { { { -5.9f, -7.f }, { -5.9f, -11.f }, { -3.f, -13.f }, { 2.5f, -16.f } },
+                                            { {  5.1f, -7.f }, {  5.1f, -11.f }, {  2.5f, -13.f } } };
+    for (int x = 0; x < 2; x++) {
+        std::vector<Vector2> route = toHouse;
+        route.insert(route.end(), exits[x].begin(), exits[x].end());
+        route.insert(route.end(), toNest.begin(), toNest.end());
+        int   bad  = -1;
+        float walk = WalkRoute(level, start, route, false, bad);
+        float run  = WalkRoute(level, start, route, true, bad);
+        Check(x ? "start to nest by the right exit" : "start to nest by the left exit", walk > 0.f && run > 0.f,
+              "walk %.0f s, run %.0f s, blocked at leg %d", walk, run, bad);
+    }
+    // From the yard to the slab, the flanks and Togrul's place, from the house on.
+    for (Vector2 to : { Vector2{ -9.f, -28.9f }, Vector2{ -13.f, -17.f }, Vector2{ 13.f, -18.f }, Vector2{ 8.f, -34.f } }) {
+        int   bad = -1;
+        float t   = WalkRoute(level, OnGround(level, 2.5f, -16.f), { { 2.5f, -22.f }, to }, false, bad);
+        Check("yard to a later story point", t > 0.f, "(%.0f, %.0f) in %.0f s", to.x, to.y, t);
+    }
+
+    // Heights, as seen from the ground at the middle of each piece.
+    int forbidden = 0, odd = 0;
+    for (const auto& b : level.Covers()) {
+        float x = (b.min.x + b.max.x) * 0.5f, z = (b.min.z + b.max.z) * 0.5f;
+        float h = b.max.y - level.HeightAt(x, z);
+        if (h > 1.35f && h < 1.8f) forbidden++;
+        if (fabsf(h - 1.2f) > 0.01f && h < 2.2f) odd++;
+    }
+    Check("cover is 1.2 m or over 2.2 m", forbidden == 0 && odd == 0, "%d pieces, %d of 1.35-1.8 m, %d other",
+          (int)level.Covers().size(), forbidden, odd);
+
+    // Nothing within a metre of a spawn, a checkpoint or a planned wave spawn.
+    std::vector<Vector2> spots = { { start.x, start.z }, { 0.f, 44.f }, { 1.f, -4.f }, { -1.f, -17.f }, { 8.f, -34.f },
+                                   { -6.f, 6.f }, { 7.f, 4.f }, { -4.f, -27.f }, { 5.f, -28.f }, { -22.f, -19.f },
+                                   { 20.f, -21.f }, { -13.f, -17.f }, { 13.f, -18.f }, { -1.f, -43.5f }, { 1.f, -43.5f } };
+    for (const auto& sp : level.enemySpawns) spots.push_back({ sp.position.x, sp.position.z });
+    int   close   = 0;
+    float nearest = 1e9f;
+    for (Vector2 s : spots)
+        for (const auto& b : level.Colliders()) {
+            float dx = fmaxf(fmaxf(b.min.x - s.x, s.x - b.max.x), 0.f);
+            float dz = fmaxf(fmaxf(b.min.z - s.y, s.y - b.max.z), 0.f);
+            float d  = hypotf(dx, dz);
+            nearest = fminf(nearest, d);
+            if (d < 0.9f) close++;
+        }
+    Check("spawns clear of every collider", close == 0, "%d spots, nearest collider %.1f m", (int)spots.size(), nearest);
+
+    // Nobody notices the player at the start or the first checkpoint.
+    int noticed = 0;
+    for (Vector3 at : { start, OnGround(level, 0.f, 44.f) }) {
+        SetRandomSeed(1);
+        std::vector<Enemy> es = LevelEnemies(level);
+        std::vector<Combat::EnemyShot> shots;
+        for (int f = 0; f < 60 * 30; f++) Combat::UpdateEnemies(1.f / 60.f, StandingTarget(at), level, es, shots);
+        for (auto& e : es) noticed += e.state != EnemyState::PATROL;
+    }
+    Check("quiet at the start and CP1", noticed == 0, "%d noticed in 30 s", noticed);
+
+    // Crouched 0.8 m behind K3 and K4: hidden from both orchard posts; standing: not.
+    int open = 0, hidden = 0;
+    for (Vector3 at : { OnGround(level, -5.f, 25.05f), OnGround(level, 3.f, 20.5f) })
+        for (Vector3 post : { OnGround(level, -6.f, 6.f, 1.5f), OnGround(level, 7.f, 4.f, 1.5f) }) {
+            auto sees = [&](float up) { return level.LineClear(post, { at.x, at.y + up, at.z }); };
+            if (sees(Player::kCrouchEye) || sees(Player::kCrouchEye - 0.4f)) open++;
+            if (!sees(Player::kEyeHeight)) hidden++;
+        }
+    Check("low cover hides a crouch, not a stand", open == 0 && hidden == 0,
+          "of 4 lines: %d see a crouch, %d lose a stand", open, hidden);
+
+    // The edge: sprinting every way from the start, the house and the yard.
+    float worst = 0.f;
+    for (Vector3 from : { start, OnGround(level, 0.f, 15.f), OnGround(level, 10.f, -20.f), OnGround(level, -20.f, -40.f) })
+        for (int h = 0; h < 72; h++) {
+            GameConfig  cfg;
+            PlayerInput in;
+            in.forward = in.sprint = true;
+            Player p;
+            p.Init(from, h * 5.f, level.Extent());
+            for (int i = 0; i < 60 * 25; i++) {
+                p.Update(1.f / 60.f, cfg, in, level.Colliders(), [&](float x, float z) { return level.HeightAt(x, z); });
+                worst = fmaxf(worst, fmaxf(fmaxf(Level::kMinX - p.foot.x, p.foot.x - Level::kMaxX),
+                                           fmaxf(Level::kMinZ - p.foot.z, p.foot.z - Level::kMaxZ)));
+            }
+        }
+    // An enemy called to the corners and beyond.
+    for (Vector2 to : { Vector2{ 60.f, 0.f }, Vector2{ -60.f, -60.f }, Vector2{ 60.f, 70.f }, Vector2{ 0.f, -70.f } }) {
+        std::vector<Enemy> es(1);
+        std::vector<Combat::EnemyShot> shots;
+        es[0].Init(OnGround(level, 20.f, 20.f), 0.f, { OnGround(level, to.x, to.y) });
+        es[0].sightRange = 0.f;
+        for (int f = 0; f < 60 * 40; f++) {
+            Combat::UpdateEnemies(1.f / 60.f, StandingTarget(start), level, es, shots);
+            Vector3 q = es[0].position;
+            worst = fmaxf(worst, fmaxf(fmaxf(Level::kMinX - q.x, q.x - Level::kMaxX),
+                                       fmaxf(Level::kMinZ - q.z, q.z - Level::kMaxZ)));
+        }
+    }
+    Check("player and enemies stay in the playfield", worst <= 0.f, "furthest out %.2f m", worst);
+
+    // Bullets pass over the edge: it stops movement only.
+    RayCollision rc = level.Raycast({ OnGround(level, 31.f, 0.f, 12.f), { 1.f, 0.f, 0.f } }, 5.f);
+    Check("the edge doesn't stop bullets", !rc.hit, "-");
+
+    // First shot from K4: where the hunt leads and whether the yard can get there.
+    for (unsigned seed = 1; seed <= 3; seed++) {
+        SetRandomSeed(seed);
+        std::vector<Enemy> es = LevelEnemies(level);
+        std::vector<Combat::EnemyShot> shots;
+        EnemyTarget t = StandingTarget(OnGround(level, 3.f, 20.5f));
+        Combat::FirePlayerBullet({ t.eye, { 0.f, 1.f, 0.f } }, 300.f, 25.f, level, es);
+        std::vector<float> seen(es.size(), -1.f);
+        for (int f = 0; f < 60 * 60; f++) {
+            Combat::UpdateEnemies(1.f / 60.f, t, level, es, shots);
+            for (size_t i = 0; i < es.size(); i++)
+                if (seen[i] < 0.f && es[i].state == EnemyState::ATTACK) seen[i] = f / 60.f;
+        }
+        printf("INFO  shot from K4, seed %u: enemies open fire at", seed);
+        for (float v : seen) printf(" %.0f", v);
+        printf(" s (-1 = never)\n");
+    }
 }
 
 // ── Row 5: the gun ───────────────────────────────────────────────────────────
@@ -735,6 +902,7 @@ int Run() {
     TestMovement(level);
     TestAwareness(level);
     TestFights(level);
+    TestBlockout(level);
     TestGun(level);
     TestAudio();
 

@@ -19,9 +19,9 @@ struct SpawnPoint {
 struct LevelProp {
     BoundingBox bounds;
     Color       color;
-    // 0=rock cluster, 1=sandbag wall, 2=rubble pile — see Level::Draw /
-    // Props::DrawRockCluster & co. Purely a visual pick; `bounds` (the
-    // actual collider) is unaffected by which one draws.
+    // 0=rock cluster, 1=sandbag wall, 2=rubble pile, 3=ruined wall, 4=truck —
+    // see Level::Draw. Purely a visual pick; `bounds` (the actual collider)
+    // is unaffected by which one draws.
     int         kind = 0;
 };
 
@@ -45,7 +45,14 @@ public:
     void CheckTriggers(Vector3 playerPos,
                        std::function<void(const std::string&)> cb);
 
-    const std::vector<BoundingBox>& Colliders() const { return colliders; }
+    // Playable rectangle (world X/Z); the terrain goes on beyond it.
+    static constexpr float kMinX = -32.f, kMaxX = 32.f;
+    static constexpr float kMinZ = -46.f, kMaxZ = 57.f;
+
+    // What stops movement: cover plus the playfield's invisible edge.
+    const std::vector<BoundingBox>& Colliders() const { return blockers; }
+    // What also stops bullets and sight.
+    const std::vector<BoundingBox>& Covers() const { return covers; }
 
     // Terrain queries
     float HeightAt(float x, float z) const;   // world ground height (Y) at (x,z)
@@ -53,7 +60,7 @@ public:
     // within maxDist — the one test for both bullets and enemy sight.
     RayCollision Raycast(Ray ray, float maxDist) const;
     bool  LineClear(Vector3 from, Vector3 to) const;
-    float Extent() const { return terrainExtent; }  // half-size of the playfield
+    float Extent() const { return terrainExtent; }  // half-size of the terrain
 
     SpawnPoint              playerSpawn;
     std::vector<SpawnPoint> enemySpawns;
@@ -80,7 +87,8 @@ private:
     std::vector<LevelProp>     props;
     std::vector<DecorProp>     decor;
     std::vector<TriggerVolume> triggers;
-    std::vector<BoundingBox>   colliders;
+    std::vector<BoundingBox>   covers;     // one per prop
+    std::vector<BoundingBox>   blockers;   // covers + four edge boxes
 
     void PlaceProps();
     void PlaceDecor();
