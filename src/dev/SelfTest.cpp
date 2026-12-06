@@ -1,4 +1,5 @@
 #include "dev/SelfTest.h"
+#include "core/Audio.h"
 #include "game/Combat.h"
 #include "game/Level.h"
 #include "game/Player.h"
@@ -7,7 +8,9 @@
 #include "raymath.h"
 #include <cmath>
 #include <cstdarg>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 
 namespace {
 
@@ -570,6 +573,148 @@ void TestGun(const Level& level) {
     Check("shots to kill: head 1, torso 3, leg 4", wrong == 0, "4 angles, %d wrong", wrong);
 }
 
+// ── Row 6: sound. Real device, real time, master volume 0 (inaudible): the mix
+// is measured before the master volume is applied. ──────────────────────────
+
+void Pause(double sec) {   // raylib's WaitTime needs a window
+    std::this_thread::sleep_for(std::chrono::duration<double>(sec));
+}
+
+struct Meter {
+    double sum[2] = {};
+    long   frames = 0;
+    float  peak   = 0.f;
+} meter;
+
+void MeterCallback(void* data, unsigned int frames) {   // audio thread, raylib's lock held
+    float* s = (float*)data;
+    for (unsigned int i = 0; i < frames; i++)
+        for (int c = 0; c < 2; c++) {
+            meter.sum[c] += s[i * 2 + c] * s[i * 2 + c];
+            meter.peak = fmaxf(meter.peak, fabsf(s[i * 2 + c]));
+        }
+    meter.frames += frames;
+}
+
+void Listen(const GameConfig& cfg, float sec, float* left, float* right) {
+    DetachAudioMixedProcessor(MeterCallback);
+    meter = {};
+    AttachAudioMixedProcessor(MeterCallback);
+    for (float t = 0.f; t < sec; t += 0.02f) {
+        Audio::Update(cfg);
+        Pause(0.02);
+    }
+    DetachAudioMixedProcessor(MeterCallback);
+    double n = meter.frames > 0 ? (double)meter.frames : 1.0;
+    if (left)  *left  = (float)sqrt(meter.sum[0] / n);
+    if (right) *right = (float)sqrt(meter.sum[1] / n);
+}
+
+void TestAudio() {
+    GameConfig cfg;
+    cfg.masterVolume = 0.f;
+    Audio::Init();
+    if (!IsAudioDeviceReady() || !FileExists("data/audio/sfx/player_shot_1.wav")) {
+        printf("SKIP  audio (no device, or not run next to data/)\n");
+        return;
+    }
+    Audio::Update(cfg);
+
+    static const char* kFiles[] = {
+        "player_shot_1", "player_shot_2", "player_shot_3", "enemy_shot_1", "enemy_shot_2", "enemy_shot_3",
+        "bullet_whiz_1", "bullet_whiz_2", "bullet_whiz_3", "impact_dirt_1", "impact_dirt_2", "impact_dirt_3",
+        "step_dirt_1", "step_dirt_2", "step_dirt_3", "step_dirt_4", "reload", "dry_fire",
+        "player_hurt_1", "player_hurt_2", "body_fall" };
+    int mute = 0;
+    for (const char* f : kFiles) {
+        Audio::PlaySfx(f);
+        if (Audio::PlayingVoices(f) != 1) { mute++; printf("      %s does not play\n", f); }
+        Audio::StopSfx(f);
+    }
+    Audio::PlaySfx("no_such_file");
+    Audio::PlaySfx("no_such_file", 3);
+    Audio::PlaySfxAt("no_such_file", 1, {}, 5.f);
+    Audio::PlayAmbience("no_such_file");
+    Audio::PlayMusic("data/audio/music/no_such_file.ogg");
+    Audio::StopAmbience();
+    Audio::Update(cfg);
+    Check("all files play, missing ones are silent", mute == 0, "%d of 21 mute", mute);
+
+    meter = {};
+    AttachAudioMixedProcessor(MeterCallback);
+    int most = 0;
+    for (int i = 0; i < 10; i++) {
+        Audio::PlaySfx("player_shot", 3);
+        most = (int)fmaxf((float)most, (float)Audio::PlayingVoices("player_shot", 3));
+        Pause(0.09);
+    }
+    DetachAudioMixedProcessor(MeterCallback);
+    Check("10 shots/s overlap, none cut off", most >= 9, "%d sounding at once, peak %.2f at 100%% master", most, meter.peak * 0.7f);
+    Pause(1.2);
+
+    float l, r, l2, r2, near, far;
+    Audio::SetListener({}, { 1.f, 0.f, 0.f });
+    Audio::PlaySfxAt("enemy_shot_1", 1, { -10.f, 0.f, 0.f }, 12.f);
+    Listen(cfg, 0.4f, &l, &r);
+    Audio::StopSfx("enemy_shot_1");
+    Audio::PlaySfxAt("enemy_shot_1", 1, { 10.f, 0.f, 0.f }, 12.f);
+    Listen(cfg, 0.4f, &l2, &r2);
+    Audio::StopSfx("enemy_shot_1");
+    Check("left sounds left, right sounds right", l > r * 2.f && r2 > l2 * 2.f,
+          "left/right level %.4f/%.4f and %.4f/%.4f", l, r, l2, r2);
+
+    Audio::PlaySfxAt("enemy_shot_1", 1, { 0.f, 0.f, 5.f }, 12.f);
+    Listen(cfg, 0.4f, &near, nullptr);
+    Audio::StopSfx("enemy_shot_1");
+    Audio::PlaySfxAt("enemy_shot_1", 1, { 0.f, 0.f, 50.f }, 12.f);
+    Listen(cfg, 0.4f, &far, nullptr);
+    Audio::StopSfx("enemy_shot_1");
+    Check("distant shots are quieter", far > 0.f && far < near * 0.5f, "5 m %.4f, 50 m %.4f", near, far);
+
+    // Sliders. Master is checked with nothing playing.
+    GameConfig half = cfg;
+    half.masterVolume = 0.5f;
+    Audio::Update(half);
+    float master = GetMasterVolume();
+    Audio::Update(cfg);
+    float full, low, off;
+    Audio::PlayAmbience("wind_loop");
+    Listen(cfg, 1.f, &full, nullptr);
+    cfg.sfxVolume = 0.3f;
+    Listen(cfg, 1.f, &low, nullptr);      // same stream, slider moved while it plays
+    cfg.sfxVolume = 0.f;
+    Audio::Update(cfg);
+    Pause(0.3);
+    Listen(cfg, 0.5f, &off, nullptr);
+    Check("sliders act on playing sound", fabsf(master - 0.35f) < 0.01f && full > 0.f && low < full * 0.6f && off < 1e-6f,
+          "master 50%% = %.2f; wind at sfx 100/30/0%%: %.4f %.4f %.4f", master, full, low, off);
+    Audio::StopAmbience();
+    cfg.sfxVolume = 1.f;
+
+    float loud, quiet;   // any wav will do as music
+    Audio::PlayMusic("data/audio/sfx/wind_loop.wav");
+    Listen(cfg, 1.f, &loud, nullptr);
+    cfg.musicVolume = 0.f;
+    Audio::Update(cfg);
+    Pause(0.3);
+    Listen(cfg, 0.5f, &quiet, nullptr);
+    Audio::StopMusic();
+    Check("music slider", loud > 0.f && quiet < 1e-6f, "70%% %.4f, 0%% %.4f", loud, quiet);
+
+    Audio::Update(cfg);
+    Audio::PlaySfx("reload");
+    Pause(0.3);
+    Audio::PauseSfx("reload", true);
+    Pause(0.2);
+    int held = Audio::PlayingVoices("reload");
+    Audio::PauseSfx("reload", false);
+    Pause(0.1);
+    int back = Audio::PlayingVoices("reload");
+    Audio::StopSfx("reload");
+    Check("reload sound pauses, resumes, stops", !held && back == 1 && !Audio::PlayingVoices("reload"), "-");
+    Audio::Shutdown();
+}
+
 } // namespace
 
 namespace SelfTest {
@@ -591,6 +736,7 @@ int Run() {
     TestAwareness(level);
     TestFights(level);
     TestGun(level);
+    TestAudio();
 
     printf("%s (%d failed)\n", failures ? "SELFTEST FAILED" : "SELFTEST OK", failures);
     return failures;

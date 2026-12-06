@@ -284,12 +284,13 @@ float Weapon::SpreadDeg(float adsAmount, bool sprinting) const {
          + (sprinting ? kSpreadSprint : 0.f);
 }
 
-void Weapon::StartReload() {
-    if (action == WeaponAction::RELOADING) return;
-    if (ammo == magSize || ammoReserve == 0) return;
+bool Weapon::StartReload() {
+    if (action == WeaponAction::RELOADING) return false;
+    if (ammo == magSize || ammoReserve == 0) return false;
     action      = WeaponAction::RELOADING;
     reloadTimer = reloadTime;
     frameReload = 0;
+    return true;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

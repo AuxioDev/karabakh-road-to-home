@@ -68,6 +68,7 @@ int main(int argc, char** argv) {
             // animation keyed on dt would otherwise jump straight to its end
             // state on frame 1 (menu fade-in, cutscene FadeAlpha, ...).
             float dt = fminf(GetFrameTime(), 1.f / 20.f);
+            Audio::Update(config);
 
             switch (state) {
 

@@ -68,6 +68,8 @@ private:
         DONE
     };
 
+    void UpdateFootsteps();
+    void UpdateSoundState();   // ambience and the reload sound follow the game state
     void HandleShooting(bool triggerHeld);
     void UpdateEnemies(float dt);
     void OnTrigger(const std::string& id);
@@ -224,6 +226,11 @@ private:
     bool        dead         = false;
     float       fadeAlpha    = 0.f;
     float       hitFlash     = 0.f;
+    float       hurtSoundCooldown = 0.f;
+    float       stepDistance = 0.f;
+    Vector3     lastFoot     = {};
+    bool        triggerWasHeld    = false;
+    bool        reloadSoundPaused = false;
     float       deadFade     = 0.f;
     std::string objective;
 

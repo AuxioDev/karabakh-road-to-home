@@ -15,7 +15,7 @@ struct Weapon {
     int   magSize      = 30;
     float fireRate     = 10.f;       // shots/second
     float fireCooldown = 0.f;        // until the next scheduled shot; below 0 = due
-    float reloadTime   = 2.3f;
+    float reloadTime   = 2.4f;       // length of reload.wav
     float reloadTimer  = 0.f;
     float damage       = 34.f;     // torso; see Combat::ZoneMultiplier
     float range        = 300.f;
@@ -115,7 +115,7 @@ struct Weapon {
 
     bool TryFire();   // call in a loop: a long frame can owe more than one shot
     float SpreadDeg(float adsAmount, bool sprinting) const;   // cone half-angle
-    void StartReload();
+    bool StartReload();   // true if a reload began
     void StartDraw();
     bool CanFire()     const;
     bool IsReloading() const { return action == WeaponAction::RELOADING; }

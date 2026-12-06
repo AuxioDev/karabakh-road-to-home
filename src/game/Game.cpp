@@ -532,8 +532,12 @@ void Game::OnTrigger(const std::string& id) {
 }
 
 void Game::HandleShooting(bool triggerHeld) {
-    if (IsKeyPressed(config->keyReload)) weapon.StartReload();
-    if (weapon.ammo == 0 && !weapon.IsReloading()) weapon.StartReload();
+    if ((IsKeyPressed(config->keyReload) || weapon.ammo == 0) && weapon.StartReload())
+        Audio::PlaySfx("reload");
+
+    bool pressed   = triggerHeld && !triggerWasHeld;
+    triggerWasHeld = triggerHeld;
+    if (pressed && weapon.ammo == 0 && !weapon.IsReloading()) Audio::PlaySfx("dry_fire");
 
     while (triggerHeld && weapon.TryFire()) {
         // The bullet goes where the gun points now; the kick moves the next one.
@@ -542,8 +546,45 @@ void Game::HandleShooting(bool triggerHeld) {
         player.AddRecoil();
 
         Combat::BulletHit hit = Combat::FirePlayerBullet(ray, weapon.range, weapon.damage, level, enemies);
-        if (hit.hit)    combatFx.Impact(hit.point, hit.normal);
-        if (hit.killed) Audio::PlaySfx("data/audio/sfx/enemy_death.wav");
+        Audio::PlaySfx("player_shot", 3);
+        if (hit.hit) {
+            combatFx.Impact(hit.point, hit.normal);
+            Audio::PlaySfxAt("impact_dirt", 3, hit.point, 6.f);
+        }
+        if (hit.killed) Audio::PlaySfxAt("body_fall", 1, enemies[hit.enemy].position, 8.f);
+    }
+}
+
+void Game::UpdateFootsteps() {
+    Vector3 d = Vector3Subtract(player.foot, lastFoot);
+    lastFoot  = player.foot;
+    if (!player.grounded) return;
+    float moved = sqrtf(d.x * d.x + d.z * d.z);
+    if (moved > 1.f) return;   // respawn, not a step
+    stepDistance += moved;
+    float stride = player.sprinting ? 2.1f : (player.crouching ? 1.2f : 1.6f);
+    if (stepDistance >= stride) {
+        stepDistance = 0.f;
+        Audio::PlaySfx("step_dirt", 4, player.crouching ? 0.5f : 1.f);
+    }
+}
+
+void Game::UpdateSoundState() {
+    if (narrativeStage == NarrativeStage::BATTLE) Audio::PlayAmbience("wind_loop");
+    else                                          Audio::StopAmbience();
+
+    // The reload itself freezes while paused or in a cutscene; death or a
+    // restart (weapon.Init) drops it.
+    if (!weapon.IsReloading() || dead) {
+        if (Audio::PlayingVoices("reload") > 0 && (dead || weapon.action == WeaponAction::DRAWING))
+            Audio::StopSfx("reload");
+        reloadSoundPaused = false;
+        return;
+    }
+    bool frozen = paused || debugMenuOpen || cutscene.IsActive();
+    if (frozen != reloadSoundPaused) {
+        Audio::PauseSfx("reload", frozen);
+        reloadSoundPaused = frozen;
     }
 }
 
@@ -557,11 +598,28 @@ void Game::UpdateEnemies(float dt) {
     float damage = Combat::UpdateEnemies(dt, target, level, enemies, shots);
     for (const auto& s : shots) {
         combatFx.EnemyShot(s.from, s.to);
-        if (s.hitWorld) combatFx.Impact(s.to, s.normal);
+        Audio::PlaySfxAt("enemy_shot", 3, s.from, 12.f, 0.6f);
+        if (s.hitWorld) {
+            combatFx.Impact(s.to, s.normal);
+            Audio::PlaySfxAt("impact_dirt", 3, s.to, 6.f);
+        }
+        if (!s.hitPlayer) {
+            // A near miss whizzes past on the side it passed.
+            Vector3 d = Vector3Subtract(s.to, s.from);
+            float   t = Vector3DotProduct(Vector3Subtract(target.eye, s.from), d)
+                      / fmaxf(Vector3LengthSqr(d), 0.001f);
+            Vector3 nearest = Vector3Add(s.from, Vector3Scale(d, t));
+            if (t > 0.f && t < 1.f && Vector3Distance(nearest, target.eye) < 3.f)
+                Audio::PlaySfxAt("bullet_whiz", 3, nearest, 3.f);
+        }
     }
     if (damage > 0.f) {
         player.TakeDamage(damage);
         hitFlash = 0.3f;
+        if (hurtSoundCooldown <= 0.f) {
+            Audio::PlaySfx("player_hurt", 2);
+            hurtSoundCooldown = 0.4f;
+        }
     }
 
     bool anyAlive  = false;
@@ -592,11 +650,13 @@ void Game::GoToMenu() {
     paused       = false;
     dead         = false;
     returnToMenu = true;
+    Audio::StopSfx("reload");
+    Audio::StopAmbience();
     ReleaseCursor();
 }
 
 void Game::Update(float dt) {
-    Audio::UpdateMusic();   // must be pumped every frame regardless of state
+    UpdateSoundState();
 
     if (DevArgs::DebugTools() && IsKeyPressed(KEY_F1)) debugMenuOpen = !debugMenuOpen;
     if (debugMenuOpen) {
@@ -730,6 +790,10 @@ void Game::Update(float dt) {
     bool triggerHeld = DevArgs::Get().Unattended() ? DevArgs::Get().autofire
                      : IsMouseButtonDown(MOUSE_LEFT_BUTTON) || DevArgs::Get().autofire;
     weapon.Update(dt, triggerHeld, in.Moving(), in.look);
+
+    hurtSoundCooldown = fmaxf(0.f, hurtSoundCooldown - dt);
+    Audio::SetListener(player.camera.position, player.GetRight());
+    UpdateFootsteps();
 
     combatFx.Update(dt);
     HandleShooting(triggerHeld);
