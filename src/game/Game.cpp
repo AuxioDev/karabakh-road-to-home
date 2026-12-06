@@ -531,26 +531,18 @@ void Game::OnTrigger(const std::string& id) {
         objective = "PUSH FORWARD";
 }
 
-void Game::HandleShooting() {
-    bool wantFire   = IsMouseButtonDown(MOUSE_LEFT_BUTTON) || DevArgs::Get().autofire;
-    bool wantReload = IsKeyPressed(config->keyReload);
-
-    if (wantReload) weapon.StartReload();
+void Game::HandleShooting(bool triggerHeld) {
+    if (IsKeyPressed(config->keyReload)) weapon.StartReload();
     if (weapon.ammo == 0 && !weapon.IsReloading()) weapon.StartReload();
 
-    if (wantFire && weapon.TryFire()) {
-        // One-time camera kick per shot. This used to be applied every frame
-        // in Game::Update as `player.pitch += weapon.recoilPitch * dt * 60.f`
-        // while recoilPitch (itself exponentially decaying) stayed above 0.1 —
-        // that re-integrates the whole decay curve into pitch each shot, which
-        // works out to recoilPitch * 60/12 = 5x the intended kick (~14 deg for
-        // a nominal 2.8 deg recoilPitch) with no way back down, so full-auto
-        // fire rocketed the camera to the pitch clamp almost instantly. A
-        // single nudge here is the actual "kick up a bit per shot" effect.
-        player.pitch = Clamp(player.pitch + weapon.recoilPitch, -89.f, 89.f);
+    while (triggerHeld && weapon.TryFire()) {
+        // The bullet goes where the gun points now; the kick moves the next one.
+        float   spread = weapon.SpreadDeg(player.adsAmount, player.sprinting);
+        Ray     ray    = { player.camera.position, Combat::SpreadDir(player.GetForward(), spread) };
+        player.AddRecoil();
 
-        Ray ray = { player.camera.position, player.GetForward() };
         Combat::BulletHit hit = Combat::FirePlayerBullet(ray, weapon.range, weapon.damage, level, enemies);
+        if (hit.hit)    combatFx.Impact(hit.point, hit.normal);
         if (hit.killed) Audio::PlaySfx("data/audio/sfx/enemy_death.wav");
     }
 }
@@ -563,7 +555,10 @@ void Game::UpdateEnemies(float dt) {
 
     std::vector<Combat::EnemyShot> shots;
     float damage = Combat::UpdateEnemies(dt, target, level, enemies, shots);
-    for (const auto& s : shots) combatFx.EnemyShot(s.from, s.to);
+    for (const auto& s : shots) {
+        combatFx.EnemyShot(s.from, s.to);
+        if (s.hitWorld) combatFx.Impact(s.to, s.normal);
+    }
     if (damage > 0.f) {
         player.TakeDamage(damage);
         hitFlash = 0.3f;
@@ -732,12 +727,12 @@ void Game::Update(float dt) {
     player.Update(dt, *config, in, level.Colliders(),
                   [this](float x, float z) { return level.HeightAt(x, z); });
 
-    weapon.Update(dt, in.Moving(), in.look);
+    bool triggerHeld = DevArgs::Get().Unattended() ? DevArgs::Get().autofire
+                     : IsMouseButtonDown(MOUSE_LEFT_BUTTON) || DevArgs::Get().autofire;
+    weapon.Update(dt, triggerHeld, in.Moving(), in.look);
 
-    // Recoil's one-time camera kick lives in HandleShooting(), applied exactly
-    // once per shot when TryFire() succeeds — see the comment there.
     combatFx.Update(dt);
-    HandleShooting();
+    HandleShooting(triggerHeld);
     UpdateEnemies(dt);
 
     level.CheckTriggers(player.camera.position,
@@ -810,7 +805,7 @@ void Game::Draw() {
         // The view-model orientation basis is left-handed (mirror), which would
         // otherwise cull every front face — disable backface culling for it.
         rlDisableBackfaceCulling();
-        weapon.DrawViewModel(player.camera.position, player.yaw, player.pitch,
+        weapon.DrawViewModel(player.camera.position, player.ViewYaw(), player.ViewPitch(),
                              player.adsAmount, player.bobOffset);
         rlDrawRenderBatchActive();
         rlEnableBackfaceCulling();

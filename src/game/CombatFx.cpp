@@ -11,6 +11,7 @@ static constexpr float kFlashTime    = 0.07f;
 void CombatFx::Reset() {
     tracers.clear();
     flashes.clear();
+    puffs.clear();
 }
 
 void CombatFx::EnemyShot(Vector3 from, Vector3 to) {
@@ -21,7 +22,31 @@ void CombatFx::EnemyShot(Vector3 from, Vector3 to) {
     flashes.push_back({ from, 0.f });
 }
 
+static float Rand(float lo, float hi) {
+    return lo + (hi - lo) * (float)GetRandomValue(0, 10000) / 10000.f;
+}
+
+void CombatFx::Impact(Vector3 point, Vector3 normal) {
+    for (int i = 0; i < 6; i++) {
+        Puff p;
+        p.pos  = Vector3Add(point, Vector3Scale(normal, 0.05f));
+        p.vel  = Vector3Add(Vector3Scale(normal, Rand(0.6f, 2.2f)),
+                            { Rand(-0.5f, 0.5f), Rand(0.f, 0.6f), Rand(-0.5f, 0.5f) });
+        p.age  = 0.f;
+        p.life = Rand(0.35f, 0.7f);
+        p.size = Rand(0.03f, 0.07f);
+        puffs.push_back(p);
+    }
+}
+
 void CombatFx::Update(float dt) {
+    for (auto& p : puffs) {
+        p.age += dt;
+        p.pos  = Vector3Add(p.pos, Vector3Scale(p.vel, dt));
+        p.vel  = Vector3Scale(p.vel, expf(-4.f * dt));   // air drag
+    }
+    puffs.erase(std::remove_if(puffs.begin(), puffs.end(), [](const Puff& p) {
+        return p.age > p.life; }), puffs.end());
     for (auto& t : tracers) t.age += dt;
     for (auto& f : flashes) f.age += dt;
     tracers.erase(std::remove_if(tracers.begin(), tracers.end(), [](const Tracer& t) {
@@ -31,6 +56,11 @@ void CombatFx::Update(float dt) {
 }
 
 void CombatFx::Draw() const {
+    for (const auto& p : puffs) {
+        float t = p.age / p.life;
+        DrawSphereEx(p.pos, p.size * (1.f + 1.5f * t), 4, 6,
+                     { 158, 140, 110, (unsigned char)(150.f * (1.f - t)) });
+    }
     for (const auto& t : tracers) {
         float head = fminf(t.age * kTracerSpeed, t.length);
         float tail = fmaxf(t.age * kTracerSpeed - kTracerLength, 0.f);

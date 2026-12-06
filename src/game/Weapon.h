@@ -11,14 +11,24 @@ enum class WeaponAction {
 struct Weapon {
     // ── Stats ────────────────────────────────────────────
     int   ammo         = 30;
-    int   ammoReserve  = 120;
+    int   ammoReserve  = 90;
     int   magSize      = 30;
     float fireRate     = 10.f;       // shots/second
-    float fireCooldown = 0.f;
+    float fireCooldown = 0.f;        // until the next scheduled shot; below 0 = due
     float reloadTime   = 2.3f;
     float reloadTimer  = 0.f;
-    float damage       = 25.f;
+    float damage       = 34.f;     // torso; see Combat::ZoneMultiplier
     float range        = 300.f;
+
+    static constexpr float kSpreadHip      = 1.5f;    // degrees
+    static constexpr float kSpreadAds      = 0.1f;
+    static constexpr float kSpreadPerShot  = 0.15f;
+    static constexpr float kSpreadSprint   = 1.0f;
+    static constexpr float kBloomMax       = 1.5f;
+    static constexpr float kBloomDelay     = 0.2f;    // seconds without a shot
+    static constexpr float kBloomRecover   = 4.f;     // degrees/second after that
+    float spreadBloom  = 0.f;
+    float sinceShot    = 10.f;
 
     // ── State ────────────────────────────────────────────
     WeaponAction action    = WeaponAction::DRAWING;
@@ -26,7 +36,7 @@ struct Weapon {
     static constexpr float kDrawTime = 0.52f;
 
     // ── Visual state (read by DrawViewModel) ─────────────
-    float recoilPitch  = 0.f;   // +ve = kick up, applied to camera pitch
+    float recoilPitch  = 0.f;   // gun model tilt only; the view kick is Player::AddRecoil
     float swayX        = 0.f;   // world-space lateral offset, screen-space feel
     float swayY        = 0.f;
     float animTimer    = 0.f;   // time accumulator for animation stepping
@@ -92,8 +102,9 @@ struct Weapon {
     void LoadAssets();
     void UnloadAssets();
 
+    // triggerHeld keeps the fire clock running between shots.
     // isMoving: drives walk animation. mouseDelta: drives sway.
-    void Update(float dt, bool isMoving, Vector2 mouseDelta);
+    void Update(float dt, bool triggerHeld, bool isMoving, Vector2 mouseDelta);
 
     // Must be called inside BeginMode3D / EndMode3D with rlDisableDepthTest
     // active. With depth test off, the real model's meshes self-sort by
@@ -102,7 +113,8 @@ struct Weapon {
     void DrawViewModel(Vector3 camPos, float yaw, float pitch,
                        float adsAmount, float playerBob);
 
-    bool TryFire();
+    bool TryFire();   // call in a loop: a long frame can owe more than one shot
+    float SpreadDeg(float adsAmount, bool sprinting) const;   // cone half-angle
     void StartReload();
     void StartDraw();
     bool CanFire()     const;

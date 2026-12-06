@@ -15,6 +15,8 @@ struct EnemyTarget {
     bool    evasive = false;   // crouching or sprinting: harder to hit
 };
 
+enum class HitZone { NONE, HEAD, TORSO, LIMB };
+
 struct Enemy {
     Vector3    position      = {};
     float      yaw           = 0.f;
@@ -74,7 +76,8 @@ struct Enemy {
     void Alert(Vector3 source);
     bool BurstDone()  const { return burstLeft <= 0; }
     bool IsAlive()    const { return hp > 0.f; }
-    BoundingBox GetBounds() const;
+    // The most vital body part on a ray's path and where the ray enters; boxes turned with the body's yaw.
+    HitZone     HitTest(Ray ray, float& distance) const;
     Vector3     Eye()       const { return { position.x, position.y + 1.5f, position.z }; }
     Vector3     Muzzle()    const;
 

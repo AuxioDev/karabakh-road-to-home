@@ -68,7 +68,7 @@ private:
         DONE
     };
 
-    void HandleShooting();
+    void HandleShooting(bool triggerHeld);
     void UpdateEnemies(float dt);
     void OnTrigger(const std::string& id);
     void SpawnEnemies();

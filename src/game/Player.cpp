@@ -28,6 +28,8 @@ void Player::Init(Vector3 spawnPos, float spawnYaw, float extent) {
     bobTimer  = 0.f;
     bobOffset = 0.f;
 
+    recoilPitch = 0.f;
+    recoilYaw   = 0.f;
     eyeHeight = kEyeHeight;
     foot      = spawnPos;
 
@@ -46,9 +48,18 @@ float Player::CurrentEyeHeight() const {
     return crouching ? kCrouchEye : kEyeHeight;
 }
 
+void Player::AddRecoil() {
+    recoilPitch += kRecoilUp;
+    recoilYaw   += kRecoilSide * (float)GetRandomValue(-1000, 1000) / 1000.f;
+}
+
+float Player::ViewPitch() const {
+    return Clamp(pitch + recoilPitch, -89.f, 89.f);
+}
+
 Vector3 Player::GetForward() const {
-    float yr = DEG2RAD * yaw;
-    float pr = DEG2RAD * pitch;
+    float yr = DEG2RAD * ViewYaw();
+    float pr = DEG2RAD * ViewPitch();
     return { cosf(pr) * sinf(yr), sinf(pr), cosf(pr) * cosf(yr) };
 }
 
@@ -58,6 +69,10 @@ Vector3 Player::GetRight() const {
 }
 
 void Player::UpdateLook(float dt, const GameConfig& cfg, const PlayerInput& in) {
+    float keep = expf(-kRecoilReturn * dt);
+    recoilPitch *= keep;
+    recoilYaw   *= keep;
+
     float adsTarget = in.ads ? 1.f : 0.f;
     adsAmount = Lerp(adsAmount, adsTarget, dt * 14.f);
 

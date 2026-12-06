@@ -2,6 +2,7 @@
 #include "game/Combat.h"
 #include "game/Level.h"
 #include "game/Player.h"
+#include "game/Weapon.h"
 #include "raylib.h"
 #include "raymath.h"
 #include <cmath>
@@ -463,6 +464,112 @@ void TestFights(const Level& level) {
            MeanTimeToDie(level, 2, 35.f, false), MeanTimeToDie(level, 2, 15.f, true));
 }
 
+// ── Row 5: the gun ───────────────────────────────────────────────────────────
+
+void TestGun(const Level& level) {
+    GameConfig cfg;
+
+    for (int fps : { 30, 60, 144 }) {
+        Weapon w;
+        w.Init();
+        for (int i = 0; i < fps; i++) w.Update(1.f / fps, false, false, {});   // raise the gun
+        int shots = 0;
+        for (int i = 0; i < fps * 10; i++) {
+            w.ammo = w.magSize;
+            w.Update(1.f / fps, true, false, {});
+            while (w.TryFire()) shots++;
+        }
+        Check("100 +-1 shots in 10 s", shots >= 99 && shots <= 101, "%d fps: %d", fps, shots);
+    }
+    {
+        Weapon w;
+        w.Init();
+        for (int i = 0; i < 60 * 5; i++) w.Update(1.f / 60.f, false, false, {});
+        w.Update(1.f / 60.f, true, false, {});
+        int burst = 0;
+        while (w.TryFire()) burst++;
+        Check("idle time banks no shots; reserve 90", burst == 1 && w.ammoReserve == 90, "%d shot, %d reserve", burst, w.ammoReserve);
+    }
+
+    // Recoil: one shot, then a whole magazine held down.
+    for (int fps : { 30, 144 }) {
+        SetRandomSeed(1);
+        Player p;
+        p.Init({}, 180.f, 500.f);
+        auto run = [&](float sec) {
+            for (int i = 0; i < (int)(sec * fps + 0.5f); i++)
+                p.Update(1.f / fps, cfg, {}, {}, [](float, float) { return 0.f; });
+        };
+        auto up = [&] { return RAD2DEG * asinf(p.GetForward().y); };
+        p.AddRecoil();
+        float kick = up();
+        run(0.35f);
+        float kept = up() / kick;
+        Check("0.6 deg kick, 70% back in 0.35 s", fabsf(kick - 0.6f) < 0.01f && fabsf(kept - 0.3f) < 0.04f,
+              "%d fps: %.2f deg, %.0f%% left", fps, kick, kept * 100.f);
+        float top = 0.f;
+        for (int i = 0; i < 30; i++) {
+            p.AddRecoil();
+            top = fmaxf(top, up());
+            run(0.1f);
+        }
+        run(1.4f);
+        float fwdX = fabsf(RAD2DEG * asinf(p.GetForward().x));
+        Check("aim returns after a full magazine", top < 2.5f && up() < 0.05f && fwdX < 0.05f,
+              "%d fps: peak %.1f deg, 1.5 s later %.2f up %.2f side", fps, top, up(), fwdX);
+    }
+
+    // Spread cone.
+    {
+        SetRandomSeed(4);
+        Vector3 fwd = Vector3Normalize({ 0.3f, 0.2f, -1.f });
+        float   maxA = 0.f;
+        int     inner = 0;
+        for (int i = 0; i < 4000; i++) {
+            float a = RAD2DEG * acosf(Clamp(Vector3DotProduct(fwd, Combat::SpreadDir(fwd, 1.5f)), -1.f, 1.f));
+            maxA = fmaxf(maxA, a);
+            if (a < 0.75f) inner++;   // half the radius = a quarter of a disc's area
+        }
+        Check("spread is an even disc", maxA <= 1.52f && maxA > 1.4f && inner > 900 && inner < 1100,
+              "max %.2f deg, %d of 4000 in the inner half", maxA, inner);
+
+        Weapon w;
+        w.Init();
+        for (int i = 0; i < 60; i++) w.Update(1.f / 60.f, false, false, {});
+        float hip = w.SpreadDeg(0.f, false), ads = w.SpreadDeg(1.f, false), run = w.SpreadDeg(0.f, true);
+        w.TryFire();
+        float after = w.SpreadDeg(1.f, false);
+        for (int i = 0; i < 60; i++) w.Update(1.f / 60.f, false, false, {});
+        float rested = w.SpreadDeg(1.f, false);
+        Check("spread hip 1.5, ADS 0.1, +0.15 shot, +1 run",
+              fabsf(hip - 1.5f) < 0.001f && fabsf(ads - 0.1f) < 0.001f && fabsf(run - 2.5f) < 0.001f &&
+              fabsf(after - 0.25f) < 0.001f && fabsf(rested - 0.1f) < 0.001f,
+              "%.2f %.2f %.2f %.2f, rested %.2f", hip, ads, run, after, rested);
+    }
+
+    // Hit zones, from the front, the side and behind.
+    int wrong = 0;
+    for (float yaw : { 0.f, 90.f, 180.f, 217.f }) {
+        auto shotsToKill = [&](float y, float side) {
+            std::vector<Enemy> es(1);
+            es[0].Init(OnGround(level, 0.f, 10.f), yaw, {});
+            float yr = yaw * DEG2RAD;
+            Vector3 at = OnGround(level, cosf(yr) * side, 10.f - sinf(yr) * side);
+            at.y = es[0].position.y + y;
+            Vector3 eye = OnGround(level, 0.f, 24.f, 1.75f);
+            for (int n = 1; n <= 10; n++)
+                if (Combat::FirePlayerBullet(Toward(eye, at), 300.f, Weapon{}.damage, level, es).killed) return n;
+            return 0;
+        };
+        int head = shotsToKill(1.7f, 0.f), torso = shotsToKill(1.2f, 0.f), leg = shotsToKill(0.5f, 0.1f);
+        if (head != 1 || torso != 3 || leg != 4) {
+            wrong++;
+            printf("      yaw %.0f: head %d torso %d leg %d\n", yaw, head, torso, leg);
+        }
+    }
+    Check("shots to kill: head 1, torso 3, leg 4", wrong == 0, "4 angles, %d wrong", wrong);
+}
+
 } // namespace
 
 namespace SelfTest {
@@ -483,6 +590,7 @@ int Run() {
     TestMovement(level);
     TestAwareness(level);
     TestFights(level);
+    TestGun(level);
 
     printf("%s (%d failed)\n", failures ? "SELFTEST FAILED" : "SELFTEST OK", failures);
     return failures;

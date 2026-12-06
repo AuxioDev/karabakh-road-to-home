@@ -33,10 +33,12 @@ static bool TryLoadAnims(const char* path, ModelAnimation** out, int* outCount) 
 
 void Weapon::Init() {
     ammo         = magSize;
-    ammoReserve  = 120;
+    ammoReserve  = 90;
     fireCooldown = 0.f;
     reloadTimer  = 0.f;
     recoilPitch  = 0.f;
+    spreadBloom  = 0.f;
+    sinceShot    = 10.f;
     swayX        = 0.f;
     swayY        = 0.f;
     animTimer    = 0.f;
@@ -260,21 +262,26 @@ void Weapon::StartDraw() {
 }
 
 bool Weapon::CanFire() const {
-    return action == WeaponAction::IDLE && ammo > 0 && fireCooldown <= 0.f;
+    return IsReady() && ammo > 0 && fireCooldown <= 0.f;
 }
 
 bool Weapon::TryFire() {
     if (!CanFire()) return false;
     ammo--;
-    fireCooldown     = 1.f / fireRate;
-    recoilPitch      = 1.4f;          // degrees, kick upward (visual gun dip; camera
-                                       // gets the SAME value applied once — see
-                                       // Game::HandleShooting, not a per-frame add)
+    fireCooldown    += 1.f / fireRate;   // += keeps the frame's remainder: same rate at any FPS
+    spreadBloom      = fminf(spreadBloom + kSpreadPerShot, kBloomMax);
+    sinceShot        = 0.f;
+    recoilPitch      = 1.4f;          // degrees, gun model only
     action           = WeaponAction::FIRING;
     frameFire        = 0;
     muzzleFlashTimer = kMuzzleFlashTime;
     fireKick         = 1.f;           // decays in Update() — see DrawViewModel
     return true;
+}
+
+float Weapon::SpreadDeg(float adsAmount, bool sprinting) const {
+    return Lerp(kSpreadHip, kSpreadAds, Clamp(adsAmount, 0.f, 1.f)) + spreadBloom
+         + (sprinting ? kSpreadSprint : 0.f);
 }
 
 void Weapon::StartReload() {
@@ -289,8 +296,15 @@ void Weapon::StartReload() {
 // Update
 // ─────────────────────────────────────────────────────────────────────────────
 
-void Weapon::Update(float dt, bool isMoving, Vector2 mouseDelta) {
-    fireCooldown     = fmaxf(0.f, fireCooldown - dt);
+void Weapon::Update(float dt, bool triggerHeld, bool isMoving, Vector2 mouseDelta) {
+    // While the trigger is held the clock may run below zero: TryFire adds the
+    // interval back. Otherwise it stops at zero, so idle time banks no shots.
+    fireCooldown -= dt;
+    if (!triggerHeld || !IsReady() || ammo == 0) fireCooldown = fmaxf(0.f, fireCooldown);
+
+    sinceShot += dt;
+    if (sinceShot > kBloomDelay) spreadBloom = fmaxf(0.f, spreadBloom - kBloomRecover * dt);
+
     muzzleFlashTimer = fmaxf(0.f, muzzleFlashTimer - dt);
 
     // Recoil recovery — smooth exponential decay

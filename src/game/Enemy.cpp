@@ -19,11 +19,31 @@ void Enemy::Init(Vector3 pos, float startYaw, std::vector<Vector3> wps) {
     senseTimer = Rand(0.f, kSenseInterval);   // spread the sight rays over frames
 }
 
-BoundingBox Enemy::GetBounds() const {
-    return {
-        { position.x - 0.4f, position.y,        position.z - 0.4f },
-        { position.x + 0.4f, position.y + 1.85f, position.z + 0.4f }
+HitZone Enemy::HitTest(Ray ray, float& distance) const {
+    // Into body space: x = the body's side, z = its facing.
+    float yr = DEG2RAD * yaw, c = cosf(yr), s = sinf(yr);
+    auto  turn = [&](Vector3 v) { return Vector3{ v.x * c - v.z * s, v.y, v.x * s + v.z * c }; };
+    Ray   local = { turn(Vector3Subtract(ray.position, position)), turn(ray.direction) };
+
+    struct Part { HitZone zone; BoundingBox box; };
+    static const Part kParts[] = {
+        { HitZone::HEAD,  { { -0.13f, 1.56f, -0.15f }, {  0.13f, 1.86f, 0.17f } } },
+        { HitZone::TORSO, { { -0.23f, 0.85f, -0.17f }, {  0.23f, 1.56f, 0.20f } } },
+        { HitZone::LIMB,  { { -0.40f, 0.85f, -0.20f }, { -0.23f, 1.50f, 0.35f } } },   // arms
+        { HitZone::LIMB,  { {  0.23f, 0.85f, -0.20f }, {  0.40f, 1.50f, 0.35f } } },
+        { HitZone::LIMB,  { { -0.24f, 0.00f, -0.25f }, {  0.24f, 0.85f, 0.25f } } },   // legs
     };
+    HitZone best = HitZone::NONE;
+    distance = 1e9f;
+    for (const auto& p : kParts) {
+        RayCollision hit = GetRayCollisionBox(local, p.box);
+        if (!hit.hit) continue;
+        distance = fminf(distance, hit.distance);
+        // A bullet through an arm into the chest is a chest hit: the list is
+        // ordered by how much the part matters.
+        if (best == HitZone::NONE) best = p.zone;
+    }
+    return best;
 }
 
 Vector3 Enemy::Muzzle() const {

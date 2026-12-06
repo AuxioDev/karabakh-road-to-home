@@ -15,6 +15,24 @@ float EnemyAccuracy(float dist, bool evasive) {
     return evasive ? a * 0.5f : a;
 }
 
+float ZoneMultiplier(HitZone zone) {
+    switch (zone) {
+        case HitZone::HEAD: return 3.f;
+        case HitZone::LIMB: return 0.75f;
+        default:            return 1.f;
+    }
+}
+
+Vector3 SpreadDir(Vector3 forward, float spreadDeg) {
+    // Never vertical (pitch is clamped to 89 deg), so this basis always exists.
+    Vector3 side = Vector3Normalize(Vector3CrossProduct(forward, { 0.f, 1.f, 0.f }));
+    Vector3 up   = Vector3CrossProduct(side, forward);
+    float   r    = tanf(spreadDeg * DEG2RAD) * sqrtf(Rand(0.f, 1.f));   // sqrt = even over the area
+    float   a    = Rand(0.f, 2.f * PI);
+    Vector3 off  = Vector3Add(Vector3Scale(side, r * cosf(a)), Vector3Scale(up, r * sinf(a)));
+    return Vector3Normalize(Vector3Add(forward, off));
+}
+
 BulletHit TraceBullet(Ray ray, float range, const Level& level,
                       const std::vector<Enemy>& enemies) {
     BulletHit    out;
@@ -29,14 +47,16 @@ BulletHit TraceBullet(Ray ray, float range, const Level& level,
     float closest = world.hit ? world.distance : range;
     for (int i = 0; i < (int)enemies.size(); i++) {
         if (!enemies[i].IsAlive()) continue;
-        RayCollision hit = GetRayCollisionBox(ray, enemies[i].GetBounds());
-        if (hit.hit && hit.distance < closest) {
-            closest      = hit.distance;
+        float   dist;
+        HitZone zone = enemies[i].HitTest(ray, dist);
+        if (zone != HitZone::NONE && dist < closest) {
+            closest      = dist;
             out.hit      = true;
-            out.distance = hit.distance;
-            out.point    = hit.point;
-            out.normal   = hit.normal;
+            out.distance = dist;
+            out.point    = Vector3Add(ray.position, Vector3Scale(ray.direction, dist));
+            out.normal   = Vector3Negate(ray.direction);
             out.enemy    = i;
+            out.zone     = zone;
         }
     }
     return out;
@@ -51,7 +71,7 @@ BulletHit FirePlayerBullet(Ray ray, float range, float damage, const Level& leve
 
     if (hit.enemy >= 0) {
         Enemy& victim = enemies[hit.enemy];
-        victim.TakeDamage(damage);
+        victim.TakeDamage(damage * ZoneMultiplier(hit.zone));
         if (victim.IsAlive()) {
             victim.Alert(ray.position);
         } else {

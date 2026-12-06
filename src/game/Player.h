@@ -29,6 +29,8 @@ struct Player {
     float    adsAmount = 0.f;   // 0 = hip, 1 = ADS
     float    bobTimer  = 0.f;
     float    bobOffset = 0.f;   // camera only, never fed back into foot
+    float    recoilPitch = 0.f;   // degrees
+    float    recoilYaw   = 0.f;
     float    eyeHeight = kEyeHeight;   // eases between standing and crouched
 
     static constexpr float kEyeHeight   = 1.75f;
@@ -39,6 +41,9 @@ struct Player {
     static constexpr float kGravity     = -18.f;
     static constexpr float kJumpVel     = 4.84f;   // apex v^2/2g = 0.65 m
     static constexpr float kRadius      = 0.35f;
+    static constexpr float kRecoilUp     = 0.6f;    // degrees per shot
+    static constexpr float kRecoilSide   = 0.25f;   // degrees per shot, either way
+    static constexpr float kRecoilReturn = 3.44f;   // 1/s: 70% back in 0.35 s
     static constexpr float kCrouchTime  = 0.18f;    // seconds, full stand <-> crouch
     static constexpr float kStepDown    = 0.3f;     // stay on the ground over drops up to this
     // Steepest rise (height/run, ~21 deg) that can be walked up. The valley
@@ -53,7 +58,12 @@ struct Player {
     void    Update(float dt, const GameConfig& cfg, const PlayerInput& in,
                    const std::vector<BoundingBox>& colliders,
                    const GroundFn& ground);
-    Vector3 GetForward() const;
+    // Per-shot kick: an offset on top of the look angles that decays by itself,
+    // so it never fights the player's own aim.
+    void    AddRecoil();
+    float   ViewYaw()   const { return yaw + recoilYaw; }
+    float   ViewPitch() const;
+    Vector3 GetForward() const;   // where the view points, recoil included
     Vector3 GetRight()   const;
     bool    IsAlive()    const { return hp > 0.f; }
     void    TakeDamage(float dmg);

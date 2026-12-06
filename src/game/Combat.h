@@ -14,6 +14,7 @@ struct BulletHit {
     Vector3 point    = {};
     Vector3 normal   = {};
     int     enemy    = -1;   // index into the enemies vector, -1 = world
+    HitZone zone     = HitZone::NONE;
     bool    killed   = false;
 };
 
@@ -32,11 +33,16 @@ constexpr int   kMaxAimed       = 2;      // attack tokens
 // Chance that one aimed enemy bullet hits a player in plain sight.
 float EnemyAccuracy(float dist, bool evasive);
 
+float ZoneMultiplier(HitZone zone);
+
+// Random direction inside a cone of half-angle spreadDeg, even over its disc.
+Vector3 SpreadDir(Vector3 forward, float spreadDeg);
+
 // First thing a player's bullet meets: cover, terrain or a living enemy.
 BulletHit TraceBullet(Ray ray, float range, const Level& level,
                       const std::vector<Enemy>& enemies);
 
-// One player bullet: trace, damage, and everyone who hears, feels or sees it
+// One player bullet (unit direction): trace, damage, and everyone who hears, feels or sees it
 // reacts.
 BulletHit FirePlayerBullet(Ray ray, float range, float damage, const Level& level,
                            std::vector<Enemy>& enemies);
