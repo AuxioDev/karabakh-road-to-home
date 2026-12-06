@@ -45,9 +45,32 @@ void Weapon::Init() {
 
 void Weapon::LoadAssets() {
     WLog("LoadAssets: start");
+
+    // Independent of the AK model below (loads/fails on its own) — see
+    // Weapon.h's field comment for why it's drawn in bind pose only.
+    const char* handPath = "data/models/downloaded/RiggedHand_JToastie.glb";
+    if (FileExists(handPath)) {
+        handModel = LoadModel(handPath);
+        handModelLoaded = handModel.meshCount > 0;
+        if (!handModelLoaded) TraceLog(LOG_WARNING, "WEAPON: hand model loaded 0 meshes, using procedural fallback");
+    } else {
+        TraceLog(LOG_WARNING, "WEAPON: hand model not found, using procedural fallback");
+    }
+
+    // Forced off — confirmed by live in-game screenshot (2026-09-08 session,
+    // via a temporary F2/F9 debug hook, not part of the shipped build) that
+    // this rig renders canted almost vertical with a garish mis-UV'd white/
+    // orange patch, not the "holding pose, just untextured" state the older
+    // in-code comments below describe. That matches this file's own
+    // isBrokenArmMat/mis-skinned-submesh notes — this was already broken in
+    // the last commit, not something this session's changes caused. Restores
+    // the documented working state (procedural gun) rather than shipping a
+    // visibly broken view-model; someone re-enabling this should re-verify
+    // with an actual screenshot first, not just "it compiles and loads".
+    constexpr bool kUseRealAkModel = false;
     const char* modelPath = "data/models/AKS74U.glb";
-    if (!FileExists(modelPath)) {
-        TraceLog(LOG_WARNING, "WEAPON: AKS74U.glb not found, using procedural fallback");
+    if (!kUseRealAkModel || !FileExists(modelPath)) {
+        if (kUseRealAkModel) TraceLog(LOG_WARNING, "WEAPON: AKS74U.glb not found, using procedural fallback");
         return;
     }
 
@@ -225,6 +248,7 @@ void Weapon::UnloadAssets() {
     if (animReload)  UnloadModelAnimations(animReload, animReloadCount);
     if (animWalk)    UnloadModelAnimations(animWalk,   animWalkCount);
     if (akTexturesLoaded) for (Texture2D& t : akTextures) UnloadTexture(t);
+    if (handModelLoaded)  UnloadModel(handModel);
 }
 
 void Weapon::StartDraw() {
@@ -247,6 +271,7 @@ bool Weapon::TryFire() {
     action           = WeaponAction::FIRING;
     frameFire        = 0;
     muzzleFlashTimer = kMuzzleFlashTime;
+    fireKick         = 1.f;           // decays in Update() — see DrawViewModel
     return true;
 }
 
@@ -268,6 +293,18 @@ void Weapon::Update(float dt, bool isMoving, Vector2 mouseDelta) {
 
     // Recoil recovery — smooth exponential decay
     recoilPitch = Lerp(recoilPitch, 0.f, dt * 12.f);
+    // Fire kick — snappier than recoilPitch's recovery so it reads as a
+    // punch, not a lean.
+    fireKick = Lerp(fireKick, 0.f, dt * 18.f);
+    // Reload dip — a 0->1->0 hump timed to the reload itself (not a free
+    // decay) while reloading, eases back to 0 the same way fireKick does
+    // once the reload ends early (e.g. interrupted by a menu/cutscene).
+    if (action == WeaponAction::RELOADING) {
+        float t  = 1.f - Clamp(reloadTimer / reloadTime, 0.f, 1.f);
+        reloadDip = sinf(t * PI);
+    } else {
+        reloadDip = Lerp(reloadDip, 0.f, dt * 10.f);
+    }
 
     // Weapon sway — lags behind mouse movement, dampens to zero
     float targetSwayX = -mouseDelta.x * 0.6f;
@@ -380,6 +417,16 @@ void Weapon::DrawViewModel(Vector3 camPos, float yaw, float pitch,
     }
 
     Vector3 pos = Vector3Add(camPos, offset);
+
+    // Procedural fire kick + reload dip — move the WHOLE view-model (gun and
+    // hands both draw from this same `pos`), since neither gun path has a
+    // real fire/reload animation to lean on (see the field comments in
+    // Weapon.h and Update()).
+    pos = Vector3Add(pos, Vector3Scale(fwd, -fireKick * 0.045f));
+    pos = Vector3Add(pos, Vector3Scale(up,   fireKick * 0.020f));
+    pos = Vector3Add(pos, Vector3Scale(up,  -reloadDip * 0.100f));
+    pos = Vector3Add(pos, Vector3Scale(fwd, -reloadDip * 0.030f));
+
     Vector3 muzzlePos = pos;  // overwritten below with a precise or approximate point
 
     if (modelLoaded) {
@@ -468,6 +515,13 @@ void Weapon::DrawViewModel(Vector3 camPos, float yaw, float pitch,
         muzzlePos = Vector3Add(pos, Vector3Add(Vector3Scale(fwd, 0.47f*1.3f), Vector3Scale(up, 0.026f*1.3f)));
     }
 
+    // Drawn after the gun (real mesh or procedural) so — with depth test off
+    // for the whole view-model pass, per Game::Draw — the hands render on
+    // top, reading as wrapped around the grip/handguard rather than hidden
+    // behind them.
+    if (handModelLoaded) DrawRealHands(pos, yaw, pitch);
+    else                 DrawProceduralHands(pos, yaw, pitch);
+
     DrawMuzzleFlash(muzzlePos, fwd, right, up);
 }
 
@@ -501,6 +555,84 @@ void Weapon::DrawProcedural(Vector3 pos, float yawDeg, float pitchDeg) const {
     DrawCube({ 0.f,   0.026f, 0.45f }, 0.008f, 0.024f, 0.012f, darkMet);
     // Rear sight
     DrawCube({ 0.f,   0.026f,-0.06f }, 0.008f, 0.018f, 0.028f, darkMet);
+
+    rlPopMatrix();
+}
+
+// Procedural low-poly hands — same rlTranslatef/rlRotatef recipe as
+// DrawProcedural above (see its header comment on why NOT rlMultMatrixf),
+// so this works identically regardless of which gun is actually drawing:
+// the real AK rig's own arm/hand meshes are excluded outright (corrupted
+// source geometry — see LoadAssets' isBrokenArmMat comment), and the
+// procedural gun never had hands either, so up to now the view-model was
+// just a gun floating with no arms attached. Deliberately blocky (a
+// handful of boxes per fist) — same stylisation level as the gun itself,
+// not trying to match the real mesh's exact grip contour.
+// Gun local space matches DrawProcedural: +Z barrel-forward, +Y up, +X right.
+void Weapon::DrawProceduralHands(Vector3 pos, float yawDeg, float pitchDeg) const {
+    rlPushMatrix();
+    rlTranslatef(pos.x, pos.y, pos.z);
+    rlRotatef(yawDeg,                  0.f, 1.f, 0.f);
+    rlRotatef(-pitchDeg - recoilPitch, 1.f, 0.f, 0.f);
+
+    Color glove     = { 64, 58, 46, 255 };
+    Color gloveDark = { 44, 40, 32, 255 };
+
+    // Firing hand — wraps the grip/trigger area (matches DrawProcedural's
+    // pistol-grip cube at local {0,-0.07,-0.12}).
+    Vector3 rHand = { 0.014f, -0.055f, -0.10f };
+    DrawCube(rHand,                                            0.034f, 0.050f, 0.075f, glove);      // palm/knuckles
+    DrawCube({ rHand.x, rHand.y + 0.030f, rHand.z - 0.010f },  0.030f, 0.018f, 0.050f, gloveDark);   // thumb ridge on top
+    DrawCube({ rHand.x, rHand.y + 0.005f, rHand.z + 0.045f },  0.014f, 0.014f, 0.030f, glove);       // trigger finger, forward along the guard
+
+    // Support hand — wraps the handguard/barrel (matches DrawProcedural's
+    // barrel cube at local {0,0.008,0.36}).
+    Vector3 lHand = { 0.f, -0.010f, 0.32f };
+    DrawCube(lHand,                                    0.036f, 0.040f, 0.090f, glove);
+    DrawCube({ lHand.x, lHand.y + 0.024f, lHand.z },   0.028f, 0.014f, 0.080f, gloveDark);           // fingers wrapped over the top
+
+    rlPopMatrix();
+}
+
+// Real hand mesh (see Weapon.h's field comment) — rigid bind-pose draws, no
+// skinning. Positions match DrawProceduralHands' rHand/lHand anchors (same
+// grip/handguard cubes in DrawProcedural); orientation was found empirically
+// against a cylinder/cube stand-in for the grip and handguard (tools/
+// preview_grip.cpp, not part of the build) since the source asset's own
+// bind pose lies flat with no inherent "gripping" orientation. The support
+// hand is mirrored via a negative Y scale rather than loading a second copy
+// — backface culling is already off for the whole view-model pass (see
+// Game::Draw), so the flipped winding still renders correctly.
+void Weapon::DrawRealHands(Vector3 pos, float yawDeg, float pitchDeg) const {
+    rlPushMatrix();
+    rlTranslatef(pos.x, pos.y, pos.z);
+    rlRotatef(yawDeg,                  0.f, 1.f, 0.f);
+    rlRotatef(-pitchDeg - recoilPitch, 1.f, 0.f, 0.f);
+
+    // Brighter than a literal glove-tone match (was 74,66,52) — at that
+    // level the hand's flat, unlit shading blended into the gun's own dark
+    // silhouette (confirmed via live screenshot, 2026-09-09 session), read
+    // as part of the gun rather than a hand wrapped around it.
+    Color tint = { 118, 104, 82, 255 };
+    constexpr float kHandScale = 0.09f;
+
+    // Firing hand — wraps the pistol grip (DrawProcedural's grip cube at
+    // local {0,-0.07,-0.12}).
+    rlPushMatrix();
+        rlTranslatef(0.014f, -0.055f, -0.10f);
+        rlRotatef(90.f, 1.f, 0.f, 0.f);
+        rlScalef(kHandScale, kHandScale, kHandScale);
+        DrawModel(handModel, { 0.f, 0.f, 0.f }, 1.f, tint);
+    rlPopMatrix();
+
+    // Support hand — cups the handguard (DrawProcedural's barrel cube at
+    // local {0,0.008,0.36}).
+    rlPushMatrix();
+        rlTranslatef(0.f, -0.010f, 0.32f);
+        rlRotatef(90.f, 0.f, 1.f, 0.f);
+        rlScalef(kHandScale, -kHandScale, kHandScale);
+        DrawModel(handModel, { 0.f, 0.f, 0.f }, 1.f, tint);
+    rlPopMatrix();
 
     rlPopMatrix();
 }

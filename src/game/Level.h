@@ -18,6 +18,21 @@ struct SpawnPoint {
 struct LevelProp {
     BoundingBox bounds;
     Color       color;
+    // 0=rock cluster, 1=sandbag wall, 2=rubble pile — see Level::Draw /
+    // Props::DrawRockCluster & co. Purely a visual pick; `bounds` (the
+    // actual collider) is unaffected by which one draws.
+    int         kind = 0;
+};
+
+// Non-collider ground clutter (Level::PlaceDecor) — bushes/dead trees/small
+// rocks scattered across the valley purely for visual density; never
+// checked against movement or line-of-sight.
+struct DecorProp {
+    Vector3      pos;
+    float        scale;
+    float        yawDeg;
+    int          kind;   // 0=bush, 1=dead tree, 2=small rock
+    unsigned int seed;
 };
 
 class Level {
@@ -57,8 +72,10 @@ private:
 
     // ── Props / gameplay ─────────────────────────────────────────────────────
     std::vector<LevelProp>     props;
+    std::vector<DecorProp>     decor;
     std::vector<TriggerVolume> triggers;
     std::vector<BoundingBox>   colliders;
 
     void PlaceProps();
+    void PlaceDecor();
 };

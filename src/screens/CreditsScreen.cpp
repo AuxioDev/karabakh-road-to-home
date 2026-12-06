@@ -102,7 +102,7 @@ void CreditsScreen::BuildEntries() {
         { K::DIVIDER,     nullptr,                             nullptr            },
         { K::SECTION,     "3D ASSETS",                         nullptr            },
         { K::SPACER,      nullptr,                             nullptr            },
-        { K::ROLE,        "M939 Truck, Soldier Model",         nullptr            },
+        { K::ROLE,        "M939 Truck, Soldier Model, Player Hands", nullptr      },
         { K::NAME,        "J-Toastie (poly.pizza)",            nullptr            },
         { K::NOTE,        "Licensed CC-BY 3.0",                nullptr            },
         { K::SPACER,      nullptr,                             nullptr            },

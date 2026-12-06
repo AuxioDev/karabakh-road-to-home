@@ -1,4 +1,5 @@
 #include "game/Game.h"
+#include "game/Props.h"
 #include "core/Audio.h"
 #include "raymath.h"
 #include <cmath>
@@ -78,6 +79,17 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
             dofIntensLoc = GetShaderLocation(dofShader, "intensity");
         }
     }
+    if (FileExists("data/shaders/postprocess.fs")) {
+        gradeShader   = LoadShader(nullptr, "data/shaders/postprocess.fs");
+        gradeShaderOk = IsShaderValid(gradeShader);
+        if (gradeShaderOk) {
+            gradeTimeLoc     = GetShaderLocation(gradeShader, "time");
+            gradeGrainLoc    = GetShaderLocation(gradeShader, "grainIntensity");
+            gradeTintLoc     = GetShaderLocation(gradeShader, "gradeTint");
+            gradeContrastLoc = GetShaderLocation(gradeShader, "gradeContrast");
+        }
+    }
+
     cutsceneRT   = LoadRenderTexture(W, H);
     cutsceneRTOk = (cutsceneRT.id != 0);
 
@@ -200,6 +212,69 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
         }
     }
 
+    if (FileExists("data/models/downloaded/ClothedSoldier_JToastie.glb")) {
+        civilianModel  = LoadModel("data/models/downloaded/ClothedSoldier_JToastie.glb");
+        civilianLoaded = (civilianModel.meshCount > 0);
+    }
+    if (civilianLoaded) {
+        // GPU-skinning this rig via its own animation clip (UpdateModelAnimation-
+        // Bones + civilianAnims, as originally wired here) is broken — confirmed
+        // by live in-game screenshot (2026-09-09 session) plus an isolated
+        // offscreen render: every posed frame collapses arms/legs into a
+        // mangled column with the head flipped underneath, not a standing
+        // idle. Not this project's skinning shader (Soldier.glb GPU-skins and
+        // walks fine through the identical shader) — something about this
+        // asset's own joint/weight export. civilianAnims/civilianAnimCount
+        // are deliberately never loaded now.
+        //
+        // Bind pose alone (shader unassigned) is fully and correctly
+        // textured — balaclava, jacket, vest, pants, boots all read fine —
+        // but is a static T-pose (arms straight out), which reads as
+        // obviously broken on screen (confirmed live, 2026-09-09 follow-up).
+        // Fix: hand-rolled forward kinematics for JUST the two arm chains —
+        // a rigid rotation about each shoulder joint, carrying the whole
+        // straight bind-pose arm down to the character's side (elbow/wrist/
+        // fingers keep their bind-pose "dead straight" relative angles, so
+        // this is one rotation per arm, not a full IK solve). Found
+        // empirically (tools/preview_pose.cpp, not part of the build — see
+        // plan doc 6.4c) since there was no working animation to start from.
+        // Everything else (torso/legs/head) stays untouched at identity, so
+        // there's no risk of the whole-body corruption the real clip caused.
+        civilianSkin   = LoadShader("data/shaders/skinning.vs", "data/shaders/skinning.fs");
+        civilianSkinOk = IsShaderValid(civilianSkin);
+        if (civilianSkinOk) {
+            civilianSkin.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(civilianSkin, "boneMatrices");
+            for (int i = 0; i < civilianModel.materialCount; i++)
+                civilianModel.materials[i].shader = civilianSkin;
+
+            // Bone indices from a one-time dump of this exact GLB's skeleton
+            // (mixamorig: naming) — won't survive re-exporting/replacing the
+            // model. Right arm points -X and left arm +X in bind pose; both
+            // rotate 90 deg about Z (about their own shoulder joint) to end
+            // up pointing -Y (straight down).
+            static const int kRightArmBones[] = { 7, 8, 9, 10, 25, 26, 27, 28, 29, 30, 31, 32 };
+            static const int kLeftArmBones[]  = { 16, 17, 18, 22, 23, 33, 34, 35, 36, 37, 38, 39 };
+            Vector3 rightPivot = civilianModel.bindPose[7].translation;
+            Vector3 leftPivot  = civilianModel.bindPose[16].translation;
+            Matrix rightM = MatrixMultiply(MatrixMultiply(
+                MatrixTranslate(-rightPivot.x, -rightPivot.y, -rightPivot.z),
+                MatrixRotateZ(DEG2RAD * 90.f)),
+                MatrixTranslate(rightPivot.x, rightPivot.y, rightPivot.z));
+            Matrix leftM = MatrixMultiply(MatrixMultiply(
+                MatrixTranslate(-leftPivot.x, -leftPivot.y, -leftPivot.z),
+                MatrixRotateZ(DEG2RAD * -90.f)),
+                MatrixTranslate(leftPivot.x, leftPivot.y, leftPivot.z));
+
+            for (int mi = 0; mi < civilianModel.meshCount; mi++) {
+                Mesh& mesh = civilianModel.meshes[mi];
+                if (!mesh.boneMatrices) continue;
+                for (int b = 0; b < mesh.boneCount; b++) mesh.boneMatrices[b] = MatrixIdentity();
+                for (int b : kRightArmBones) if (b < mesh.boneCount) mesh.boneMatrices[b] = rightM;
+                for (int b : kLeftArmBones)  if (b < mesh.boneCount) mesh.boneMatrices[b] = leftM;
+            }
+        }
+    }
+
     weapon.LoadAssets();
     level.LoadTestLevel();
 }
@@ -211,11 +286,112 @@ Game::~Game() {
     if (soldierSkinOk) UnloadShader(soldierSkin);
     if (soldierTexturesLoaded) for (Texture2D& t : soldierTextures) UnloadTexture(t);
     if (soldierLoaded)   UnloadModel(soldierModel);
+    if (civilianAnims)   UnloadModelAnimations(civilianAnims, civilianAnimCount);
+    if (civilianSkinOk)  UnloadShader(civilianSkin);
+    if (civilianLoaded)  UnloadModel(civilianModel);
     if (m939TruckLoaded) UnloadModel(m939Truck);
     if (concussionShaderOk) UnloadShader(concussionShader);
     if (dofShaderOk)        UnloadShader(dofShader);
+    if (gradeShaderOk)      UnloadShader(gradeShader);
     if (cutsceneRTOk)       UnloadRenderTexture(cutsceneRT);
     weapon.UnloadAssets();
+}
+
+namespace {
+    const std::string kSavePath = "data/save.dat";
+}
+
+bool Game::HasSave()  { return SaveSystem::Exists(kSavePath); }
+void Game::ClearSave() { SaveSystem::Delete(kSavePath); }
+
+void Game::SaveCheckpoint() {
+    // AWAIT_SIGNATURE/AWAIT_EPILOGUE are one-frame hand-offs to Story, DONE
+    // is the epilogue's end, and KITCHEN is where a fresh game already
+    // starts — none of these are useful (or, for the AWAIT_* pair, even
+    // resumable — ContinueFromSave doesn't know how to re-enter Story)
+    // resume points, so skip the write.
+    if (narrativeStage == NarrativeStage::KITCHEN ||
+        narrativeStage == NarrativeStage::AWAIT_SIGNATURE ||
+        narrativeStage == NarrativeStage::AWAIT_EPILOGUE ||
+        narrativeStage == NarrativeStage::DONE)
+        return;
+
+    SaveSystem::SaveData sd;
+    sd.stage = (int)narrativeStage;
+    SaveSystem::Save(kSavePath, sd);
+}
+
+void Game::ContinueFromSave() {
+    SaveSystem::SaveData sd;
+    if (!SaveSystem::Load(kSavePath, sd)) { Open(); return; }
+
+    // Same reset block as Open(), minus the narrativeStage/cutscene lines
+    // (chosen below by the loaded checkpoint instead of always KITCHEN).
+    returnToMenu = false;
+    paused       = false;
+    dead         = false;
+    fadeAlpha    = 0.f;
+    hitFlash     = 0.f;
+    deadFade     = 0.f;
+    objective    = "ELIMINATE ALL HOSTILES";
+    victory      = false;
+    victoryTimer = -1.f;
+    togrulCutsceneFired = false;
+    needsStorySignature = false;
+    needsStoryEpilogue  = false;
+
+    level.LoadTestLevel();
+    player.Init(level.playerSpawn.position, level.playerSpawn.yawDeg, level.Extent());
+    weapon.Init();
+    weapon.StartDraw();
+    SpawnEnemies();
+
+    Vector3 origin = level.playerSpawn.position;
+    float   yaw    = level.playerSpawn.yawDeg;
+
+    NarrativeStage stage = (NarrativeStage)sd.stage;
+    switch (stage) {
+        case NarrativeStage::LIVINGROOM:
+            narrativeStage = stage;
+            cutscene.Load("act2_livingroom", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::BOULEVARD:
+            narrativeStage = stage;
+            cutscene.Load("act2_boulevard", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::TRUCK:
+            narrativeStage = stage;
+            cutscene.Load("act3_truck", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::BATTLE:
+            // Real gameplay, no cutscene to (re)start — Toğrul's scripted
+            // death is allowed to fire again (togrulCutsceneFired reset
+            // above), same as a fresh arrival at this stage.
+            narrativeStage = stage;
+            break;
+        case NarrativeStage::HOSPITAL:
+            narrativeStage = stage;
+            cutscene.Load("act4_hospital", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::REUNION:
+            narrativeStage = stage;
+            cutscene.Load("act5_reunion", origin, yaw);
+            cutscene.Start();
+            break;
+        default:
+            // Corrupt/unexpected value on disk — behave like a fresh game
+            // rather than getting stuck.
+            narrativeStage = NarrativeStage::KITCHEN;
+            cutscene.Load("act1_kitchen", origin, yaw);
+            cutscene.Start();
+            break;
+    }
+
+    DisableCursor();
 }
 
 void Game::Open() {
@@ -287,6 +463,8 @@ void Game::AdvanceNarrative() {
         default:
             break;   // BATTLE (Toğrul's death ends here too), AWAIT_*, DONE
     }
+
+    SaveCheckpoint();
 }
 
 void Game::ContinueAfterSignature() {
@@ -295,12 +473,14 @@ void Game::ContinueAfterSignature() {
     cutscene.Load("act2_livingroom", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
     DisableCursor();   // back to cutscenes/gameplay — undoes Story's EnableCursor()
+    SaveCheckpoint();
 }
 
 void Game::OpenOutroNarrative() {
     narrativeStage = NarrativeStage::HOSPITAL;
     cutscene.Load("act4_hospital", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
+    SaveCheckpoint();
 }
 
 void Game::SpawnEnemies() {
@@ -455,6 +635,19 @@ void Game::Update(float dt) {
         }
     }
 
+    // Same idea for the civilian rig's idle loop (Mother/Leyla) — shared
+    // bone pose, so it must keep advancing even while a cutscene has
+    // gameplay itself frozen.
+    if (civilianSkinOk && civilianAnimCount > 0) {
+        civilianAnimTimer += dt;
+        if (civilianAnimTimer >= 1.f / 30.f) {
+            civilianAnimTimer -= 1.f / 30.f;
+            ModelAnimation& a = civilianAnims[0];
+            civilianAnimFrame  = (civilianAnimFrame + 1) % a.frameCount;
+            UpdateModelAnimationBones(civilianModel, a, civilianAnimFrame);
+        }
+    }
+
     if (cutscene.IsActive()) {
         cutscene.Update(dt);
 
@@ -501,7 +694,11 @@ void Game::Update(float dt) {
 
     if (dead) {
         deadFade = Clamp(deadFade + dt * 1.2f, 0.f, 1.f);
-        if (IsKeyPressed(KEY_ENTER)) Open();
+        // Resume at the last checkpoint (see SaveCheckpoint/ContinueFromSave)
+        // instead of always restarting the entire narrative chain from Act I
+        // — dying during Act III's battle used to send the player all the
+        // way back to the kitchen.
+        if (IsKeyPressed(KEY_ENTER)) ContinueFromSave();
         if (IsKeyPressed(KEY_M))     GoToMenu();
         return;
     }
@@ -544,7 +741,11 @@ void Game::Update(float dt) {
 
 void Game::Draw() {
     BeginDrawing();
-    ClearBackground({ 44, 50, 60, 255 });   // overcast sky
+    ClearBackground({ 44, 50, 60, 255 });
+    // Cheap sky: a vertical gradient instead of one flat fill reads as an
+    // overcast sky with real depth (darker zenith, hazy pale horizon) rather
+    // than a solid-colour backdrop — costs one fullscreen quad.
+    DrawRectangleGradientV(0, 0, W, H, { 40, 46, 58, 255 }, { 152, 150, 138, 255 });
 
     if (debugMenuOpen) {
         DrawDebugSceneMenu();
@@ -739,8 +940,10 @@ void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float origi
         box(1.2f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);                       // floor
         box(3.6f, 0.f, 1.5f,   7.f, 3.f,  0.2f, wall);                       // back wall
         box(3.55f, 1.6f, 1.6f, 0.1f, 1.4f, 1.6f, { 210, 175, 120, 220 });    // window (warm dawn glow)
-        box(1.0f, 0.f, 0.38f,  1.4f, 0.76f, 0.9f, wood);                     // table
-        box(1.0f, 0.f, 0.82f,  0.18f, 0.10f, 0.18f, { 210, 210, 205, 255 }); // tea glass
+        Props::DrawTable(at(1.0f, 0.f, 0.f), 1.4f, 0.9f, 0.72f, 0.04f, wood);
+        Props::DrawArmuduGlass(at(1.0f, 0.f, 0.76f), 1.6f);                 // the Act I DOF focus object
+        Props::DrawChair(at(0.30f, 0.f, 0.f),  90.f, wood);
+        Props::DrawChair(at(1.70f, 0.f, 0.f), -90.f, wood);
     } else if (sceneId == "act2_livingroom") {
         Color wall = { 44, 34, 26, 255 }, floor = { 30, 24, 20, 255 }, wood = { 66, 44, 28, 255 };
         box(1.5f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);
@@ -754,8 +957,8 @@ void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float origi
         for (int i = -3; i <= 3; i++)
             box(2.9f, (float)i * 0.8f, 0.55f, 0.06f, 1.1f, 0.06f, rail);     // railing posts
         box(2.9f, 0.f, 1.05f, 0.06f, 0.06f, 5.2f, rail);                     // rail top
-        box(-0.5f, -3.2f, 1.6f, 0.08f, 3.2f, 0.08f, { 30, 30, 32, 255 });    // lamp post
-        DrawSphere(at(-0.5f, -3.2f, 3.25f), 0.16f, { 235, 220, 160, 230 });  // lamp glow
+        Props::DrawStreetlamp(at(-0.5f, -3.2f, 0.f), 3.2f, { 30, 30, 32, 255 }, { 235, 220, 160, 230 });
+        Props::DrawBench(at(1.0f, -2.8f, 0.f), 0.f, rail);
     } else if (sceneId == "act3_truck") {
         Color bed = { 26, 24, 22, 255 }, rail = { 20, 18, 16, 255 }, canvas = { 34, 30, 26, 255 };
         box(1.0f, 0.f, -0.05f, 3.2f, 0.1f, 5.5f, bed);                       // truck bed floor
@@ -767,7 +970,8 @@ void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float origi
         Color wall = { 30, 12, 10, 255 }, floor = { 20, 9, 8, 255 }, table = { 60, 60, 62, 255 };
         box(1.4f, 0.f, -0.05f, 6.f, 0.1f, 5.f, floor);
         box(3.4f, 0.f, 1.4f,   6.f, 2.8f, 0.2f, wall);
-        box(1.6f, 0.f, 0.5f,   1.8f, 0.15f, 0.6f, table);                    // operating table
+        Props::DrawHospitalBed(at(1.6f, 0.f, 0.f), 0.f, table, { 200, 200, 195, 255 });
+        Props::DrawIvStand(at(2.5f, 1.0f, 0.f), 1.5f);
         DrawSphere(at(1.6f, 0.f, 2.3f), 0.10f, { 235, 225, 200, 230 });      // bare bulb
     } else if (sceneId == "act5_reunion") {
         Color ground = { 60, 56, 40, 255 }, facade = { 78, 70, 56, 255 };
@@ -804,6 +1008,17 @@ void Game::DrawDebugSceneMenu() {
     }
 }
 
+Game::SceneGrade Game::GetGradeForScene(const std::string& sceneId) {
+    if (sceneId == "act1_kitchen")    return { { 1.06f, 1.00f, 0.90f }, 1.05f };   // warm dawn
+    if (sceneId == "act2_livingroom") return { { 1.02f, 0.98f, 0.92f }, 1.03f };   // warm, dim indoor
+    if (sceneId == "act2_boulevard")  return { { 0.90f, 0.97f, 1.08f }, 1.06f };   // cool sea night
+    if (sceneId == "act3_truck")      return { { 0.97f, 0.95f, 0.92f }, 1.10f };   // dusty convoy dark
+    if (sceneId == "togrul_death")    return { { 0.92f, 0.94f, 0.90f }, 1.15f };   // bleak, desaturated
+    if (sceneId == "act4_hospital")   return { { 1.05f, 0.92f, 0.90f }, 1.08f };   // clinical red
+    if (sceneId == "act5_reunion")    return { { 1.08f, 1.00f, 0.85f }, 1.04f };   // warm golden triumph
+    return { { 1.f, 1.f, 1.f }, 1.f };
+}
+
 void Game::DrawCutscene() {
     Camera3D cam = cutscene.GetCamera();
     const std::string& scene = cutscene.SceneId();
@@ -824,7 +1039,12 @@ void Game::DrawCutscene() {
     // "focus on the tea glass" beat, before the TV alarm really takes over.
     bool useDof = dofShaderOk && cutsceneRTOk &&
                   scene == "act1_kitchen" && cutscene.Time() < 3.0f;
-    bool useEffect = useConcussion || useDof;
+    // Per-act colour grade (see GetGradeForScene) — fills in for every other
+    // moment of every cutscene, so DOF/concussion (each already their own
+    // deliberately more extreme look) take priority over it when active
+    // rather than stacking two full-frame passes.
+    bool useGrade  = gradeShaderOk && cutsceneRTOk && !useConcussion && !useDof;
+    bool useEffect = useConcussion || useDof || useGrade;
     if (useEffect) {
         BeginTextureMode(cutsceneRT);
         // Render textures aren't auto-cleared between frames — without this
@@ -856,6 +1076,21 @@ void Game::DrawCutscene() {
         // relative to the interior box set, not this wide exterior framing.
         if (soldierLoaded && !truckEstablishing) {
             for (const auto& a : cutscene.Actors()) {
+                // Civilian actors (Mother/Leyla) draw with their own rig and
+                // its own per-part material colours — not Enemy::DrawWithModel,
+                // which always forces a flat tint over every mesh (fine for
+                // the textured military rig, but would wash this one's
+                // jacket/vest/pants palette into a single flat colour).
+                if (a.civilian && civilianLoaded) {
+                    Matrix matRot    = MatrixRotate({ 0.f, 1.f, 0.f }, (a.yawDeg + 180.f) * DEG2RAD);
+                    Matrix matTrans  = MatrixTranslate(a.position.x, a.position.y, a.position.z);
+                    Matrix transform = MatrixMultiply(civilianModel.transform, MatrixMultiply(matRot, matTrans));
+                    for (int i = 0; i < civilianModel.meshCount; i++) {
+                        int mat = civilianModel.meshMaterial[i];
+                        DrawMesh(civilianModel.meshes[i], civilianModel.materials[mat], transform);
+                    }
+                    continue;
+                }
                 Enemy actor;
                 actor.position = a.position;
                 actor.yaw      = a.yawDeg;
@@ -871,6 +1106,19 @@ void Game::DrawCutscene() {
         }
         if (scene == "act1_kitchen")       kitchenSteam.Draw();
         else if (scene == "act2_boulevard") boulevardRain.Draw();
+        else if (scene == "togrul_death" && cutscene.Time() >= 11.0f) {
+            // Matches Cutscene.cpp's chevPos (bodyPos + {0,0.16,0}) exactly —
+            // duplicated here rather than exposed through Cutscene, same
+            // pattern as SceneAt's other callers (see this file's header
+            // comment on SceneAt).
+            Vector3 chevPos = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 2.5f, 0.6f, 0.16f);
+            Props::DrawChevron(chevPos, cutscene.OriginYaw() + 40.f, 1.3f, { 90, 40, 35, 255 });
+        } else if (scene == "act5_reunion" && cutscene.Time() >= 15.3f) {
+            Vector3 handPos = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 1.8f, -0.9f, 1.05f);
+            Props::DrawRing(Vector3Add(handPos, { 0.03f, 0.f, 0.f }), 1.6f);
+            Props::DrawChevron(Vector3Add(handPos, { -0.05f, 0.05f, 0.f }), cutscene.OriginYaw(), 1.3f,
+                                { 90, 40, 35, 255 });
+        }
     EndMode3D();
     // BeginMode3D re-enables depth testing internally; disable it before the
     // 2D overlay below or the letterbox bars/subtitle get depth-clipped
@@ -902,9 +1150,9 @@ void Game::DrawCutscene() {
             BeginShaderMode(concussionShader);
                 DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
             EndShaderMode();
-        } else {
-            // useDof: eases in over 0.3s, holds, eases out over the last 0.8s
-            // before the TV alarm/dialogue takes over the frame.
+        } else if (useDof) {
+            // eases in over 0.3s, holds, eases out over the last 0.8s before
+            // the TV alarm/dialogue takes over the frame.
             float t   = cutscene.Time();
             float in  = Clamp(t / 0.3f, 0.f, 1.f);
             float out = Clamp((3.0f - t) / 0.8f, 0.f, 1.f);
@@ -914,6 +1162,20 @@ void Game::DrawCutscene() {
             SetShaderValue(dofShader, dofResLoc, &res, SHADER_UNIFORM_VEC2);
             SetShaderValue(dofShader, dofIntensLoc, &intensity, SHADER_UNIFORM_FLOAT);
             BeginShaderMode(dofShader);
+                DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
+            EndShaderMode();
+        } else {
+            // useGrade: no scripted effect active this frame — just the
+            // scene's own grain/vignette/colour grade (see GetGradeForScene).
+            float t = cutscene.Time();
+            SceneGrade grade = GetGradeForScene(scene);
+            float grain = 0.035f;
+
+            SetShaderValue(gradeShader, gradeTimeLoc, &t, SHADER_UNIFORM_FLOAT);
+            SetShaderValue(gradeShader, gradeGrainLoc, &grain, SHADER_UNIFORM_FLOAT);
+            SetShaderValue(gradeShader, gradeTintLoc, &grade.tint, SHADER_UNIFORM_VEC3);
+            SetShaderValue(gradeShader, gradeContrastLoc, &grade.contrast, SHADER_UNIFORM_FLOAT);
+            BeginShaderMode(gradeShader);
                 DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
             EndShaderMode();
         }

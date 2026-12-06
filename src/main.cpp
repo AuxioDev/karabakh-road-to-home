@@ -58,8 +58,10 @@ int main() {
                             settings.Open();
                         else if (state == GameState::CREDITS)
                             credits.Open();
-                        else if (state == GameState::PLAYING)
-                            game.Open();   // kicks off Act I's kitchen cutscene
+                        else if (state == GameState::PLAYING) {
+                            if (menu.WantsContinue()) game.ContinueFromSave();
+                            else                       game.Open();   // kicks off Act I's kitchen cutscene
+                        }
                     }
                     menu.Draw();
                     break;
@@ -76,6 +78,11 @@ int main() {
                             game.ContinueAfterSignature();
                             state = GameState::PLAYING;
                         } else {
+                            // Epilogue finished — the whole playthrough is
+                            // done, so the checkpoint save no longer applies
+                            // (leaving it would make CONTINUE just replay
+                            // the reunion cutscene forever).
+                            Game::ClearSave();
                             state = GameState::MAIN_MENU;
                             menu.SuppressEscOnce();
                         }

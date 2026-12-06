@@ -1,5 +1,8 @@
 #include "menu/Menu.h"
+#include "core/SaveSystem.h"
 #include "raymath.h"
+
+static const std::string kSavePath = "data/save.dat";
 
 static const Color C_BG_TOP    = {  5,  5,  9, 255 };
 static const Color C_BG_BOT    = { 18, 12,  8, 255 };
@@ -33,6 +36,7 @@ Menu::Menu(int w, int h, GameConfig* cfg)
       nextState(GameState::MAIN_MENU), shouldTransition(false),
       shouldQuit(false), titleAlpha(0.0f), fontLoaded(false), bgLoaded(false),
       shaderLoaded(false), shaderTimeLoc(-1), shaderGrainLoc(-1),
+      wantsContinue(false), continueAvailable(false),
       quitDialogVisible(false), dialogAlpha(0.0f), escSuppressed(false)
 {
     if (FileExists("data/fonts/BebasNeue-Regular.ttf")) {
@@ -65,6 +69,18 @@ Menu::Menu(int w, int h, GameConfig* cfg)
             shaderLoaded   = true;
             shaderTimeLoc  = GetShaderLocation(postShader, "time");
             shaderGrainLoc = GetShaderLocation(postShader, "grainIntensity");
+
+            // postprocess.fs also carries Game.cpp's per-act grade uniforms
+            // (gradeTint/gradeContrast) now — this menu never sets them, so
+            // pin them to neutral once here (an unset sampler2D/float
+            // uniform isn't guaranteed to read as 0 by every driver, and a
+            // stray 0 tint would multiply the whole menu to black).
+            Vector3 neutralTint     = { 1.f, 1.f, 1.f };
+            float   neutralContrast = 1.f;
+            SetShaderValue(postShader, GetShaderLocation(postShader, "gradeTint"),
+                            &neutralTint, SHADER_UNIFORM_VEC3);
+            SetShaderValue(postShader, GetShaderLocation(postShader, "gradeContrast"),
+                            &neutralContrast, SHADER_UNIFORM_FLOAT);
         }
     }
 }
@@ -77,13 +93,17 @@ Menu::~Menu() {
 }
 
 void Menu::BuildButtons() {
-    struct Def { const char* label; GameState state; };
-    const Def defs[] = {
-        { "NEW GAME", GameState::PLAYING  },
-        { "SETTINGS", GameState::SETTINGS },
-        { "CREDITS",  GameState::CREDITS  },
-        { "EXIT",     GameState::QUIT     },
+    continueAvailable = SaveSystem::Exists(kSavePath);
+
+    struct Def { const char* label; GameState state; bool isContinue; };
+    std::vector<Def> defs = {
+        { "NEW GAME", GameState::PLAYING, false },
     };
+    if (continueAvailable)
+        defs.push_back({ "CONTINUE", GameState::PLAYING, true });
+    defs.push_back({ "SETTINGS", GameState::SETTINGS, false });
+    defs.push_back({ "CREDITS",  GameState::CREDITS,  false });
+    defs.push_back({ "EXIT",     GameState::QUIT,     false });
 
     float bx        = screenW * 0.12f;
     float by        = screenH * 0.52f;
@@ -92,10 +112,12 @@ void Menu::BuildButtons() {
     float gap       = 16.0f;
     float baseDelay = 1.5f;
 
-    for (int i = 0; i < 4; i++) {
+    buttons.clear();
+    for (int i = 0; i < (int)defs.size(); i++) {
         MenuButton b;
         b.label       = defs[i].label;
         b.targetState = defs[i].state;
+        b.isContinue  = defs[i].isContinue;
         b.bounds      = { bx, by + i * (bh + gap), bw, bh };
         b.hovered     = false;
         b.hoverAlpha  = 0.0f;
@@ -108,6 +130,13 @@ void Menu::BuildButtons() {
 void Menu::Update(float dt) {
     elapsed    += dt;
     titleAlpha  = Clamp(titleAlpha + dt * 0.55f, 0.0f, 1.0f);
+
+    // A save can appear/disappear between visits to this screen (return from
+    // a session that checkpointed, or finishing the whole playthrough) —
+    // BuildButtons() re-checks continueAvailable itself, only rebuild (and
+    // restart the entrance fade) when that actually changed.
+    if (SaveSystem::Exists(kSavePath) != continueAvailable)
+        BuildButtons();
 
     if (IsKeyPressed(KEY_ESCAPE)) {
         if (escSuppressed) {
@@ -153,6 +182,7 @@ void Menu::Update(float dt) {
                 quitDialogVisible = true;
             } else {
                 nextState        = btn.targetState;
+                wantsContinue     = btn.isContinue;
                 shouldTransition = true;
             }
         }

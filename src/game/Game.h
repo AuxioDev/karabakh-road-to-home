@@ -2,6 +2,7 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include "core/GameConfig.h"
+#include "core/SaveSystem.h"
 #include "game/Player.h"
 #include "game/Level.h"
 #include "game/Weapon.h"
@@ -43,7 +44,19 @@ public:
     bool NeedsStoryEpilogue()  const { return needsStoryEpilogue; }
     void ContinueAfterSignature();   // resumes into Act II's cutscenes
 
+    // Checkpoint save (see core/SaveSystem.h) — one autosaved slot at
+    // data/save.dat, written on every act-boundary transition
+    // (see SaveCheckpoint()). Menu shows CONTINUE only when HasSave() is
+    // true; the death screen calls ContinueFromSave() instead of Open() so
+    // dying mid-battle resumes at the last checkpoint rather than restarting
+    // the whole narrative chain from Act I.
+    static bool HasSave();
+    void        ContinueFromSave();   // falls back to Open() if no/bad save file
+    static void ClearSave();          // called once the epilogue finishes — full playthrough done
+
 private:
+    void SaveCheckpoint();   // no-op on transient hand-off stages (see .cpp)
+
     enum class NarrativeStage {
         KITCHEN, AWAIT_SIGNATURE, LIVINGROOM, BOULEVARD,   // Acts I-II
         TRUCK,                                              // Act III — convoy/ambush
@@ -74,6 +87,14 @@ private:
     // low-poly primitive blockouts, in keeping with the level's own cover-box
     // props, rather than flat cards, per the "I want 3D cutscenes" ask.
     void DrawIndoorSet(const std::string& sceneId, Vector3 origin, float originYawDeg) const;
+
+    // Per-act colour grade for the cutscene RT composite (see gradeShader
+    // above) — tint multiplies colour (1,1,1 = neutral), contrast pivots
+    // around mid-grey (1.0 = neutral). One fixed mapping per sceneId; falls
+    // through to a neutral grade for anything not listed (e.g. togrul_death,
+    // whose battlefield lighting already comes from the terrain/particles).
+    struct SceneGrade { Vector3 tint; float contrast; };
+    static SceneGrade GetGradeForScene(const std::string& sceneId);
 
     int         W, H;
     GameConfig* config;
@@ -111,6 +132,20 @@ private:
     bool   dofShaderOk  = false;
     int    dofResLoc    = -1;
     int    dofIntensLoc = -1;
+
+    // Per-act colour grade (see GetGradeForScene) — a second instance of the
+    // same data/shaders/postprocess.fs the main menu uses (grain + vignette),
+    // now also carrying gradeTint/gradeContrast uniforms. Runs through the
+    // same cutsceneRT detour as the DOF/concussion effects above, filling in
+    // whenever neither of those is active for the current scene/time, so
+    // every cutscene gets *some* grade rather than only the two scripted
+    // effect windows.
+    Shader gradeShader     = {};
+    bool   gradeShaderOk   = false;
+    int    gradeTimeLoc    = -1;
+    int    gradeGrainLoc   = -1;
+    int    gradeTintLoc    = -1;
+    int    gradeContrastLoc = -1;
 
     // Atmospheric particles the script calls for that nothing else in the
     // project provides — steam off the tea glass (Act I) and rain over the
@@ -158,6 +193,25 @@ private:
     // style wiring in the constructor for the material-index -> slot mapping.
     Texture2D soldierTextures[5]      = {};
     bool      soldierTexturesLoaded   = false;
+
+    // Civilian rig (data/models/downloaded/ClothedSoldier_JToastie.glb) —
+    // stands in for Mother/Leyla in Act I/II/V's interior/boulevard/reunion
+    // cutscenes (see CutsceneActor::civilian) so they don't read as soldiers.
+    // Unlike soldierModel, its materials use flat baseColorFactor values
+    // (jacket/vest/pants/skin all different colours, no textures at all), so
+    // it's drawn with its own per-mesh material colour rather than the tint-
+    // override scheme Enemy::DrawWithModel uses for the shared military rig.
+    // Its single "mixamo.com" clip is an idle loop (~6.9s), not a walk cycle
+    // — GPU-skinned via its own shader instance so actors stand in that idle
+    // pose instead of the raw (T-pose) bind pose.
+    Model  civilianModel     = {};
+    bool   civilianLoaded    = false;
+    Shader civilianSkin      = {};
+    bool   civilianSkinOk    = false;
+    ModelAnimation* civilianAnims     = nullptr;
+    int             civilianAnimCount = 0;
+    float           civilianAnimTimer = 0.f;
+    int             civilianAnimFrame = 0;
 
     bool        returnToMenu = false;
     bool        paused       = false;

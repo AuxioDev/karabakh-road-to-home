@@ -37,6 +37,12 @@ struct CutsceneActor {
     float   yawDeg;
     bool    dead = false;    // true = draw already fallen/settled (Toğrul's body)
     Color   tint = WHITE;    // WHITE = Game picks its usual neutral tint
+    // true = draw with Game's civilian rig (data/models/downloaded/
+    // ClothedSoldier_JToastie.glb) instead of the shared military soldierModel
+    // — Mother/Leyla, so they don't read as soldiers in the kitchen/living
+    // room/boulevard/reunion scenes. `tint` is ignored for these; the
+    // civilian model's own per-part material colours are drawn as-is.
+    bool    civilian = false;
 };
 
 // Owns a scripted camera path + dialogue timeline + actor placement for one

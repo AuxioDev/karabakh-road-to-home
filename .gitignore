@@ -32,3 +32,6 @@ build_err.txt
 
 # Runtime-generated user config
 data/config.ini
+
+# Runtime save
+data/save.dat

@@ -1,4 +1,5 @@
 #include "game/Level.h"
+#include "game/Props.h"
 #include "raymath.h"
 #include <cmath>
 
@@ -189,30 +190,68 @@ void Level::PlaceProps() {
     props.clear();
     colliders.clear();
 
-    // Scattered cover (rocks / sandbag emplacements) across the valley floor.
-    struct CoverDef { float x, z, w, d, h; };
+    // Scattered cover (rocks / sandbag emplacements / rubble) across the
+    // valley floor. `kind` is purely which Props::Draw* draws it (see
+    // Level::Draw) — the collider footprint below is identical regardless.
+    struct CoverDef { float x, z, w, d, h; int kind; };
     const CoverDef covers[] = {
-        {  -8.f,   4.f, 3.0f, 1.4f, 1.3f },
-        {   9.f,   2.f, 2.6f, 1.6f, 1.2f },
-        {   0.f,  -6.f, 1.4f, 3.4f, 1.3f },
-        { -16.f, -12.f, 3.6f, 1.4f, 1.5f },
-        {   1.f, -12.f, 4.2f, 1.4f, 1.4f },
-        {  16.f, -13.f, 3.6f, 1.4f, 1.5f },
-        {  -9.f, -22.f, 2.2f, 2.2f, 1.7f },
-        {   9.f, -22.f, 2.2f, 2.2f, 1.7f },
-        {   0.f, -28.f, 5.0f, 1.4f, 1.3f },
-        { -24.f,  -2.f, 2.4f, 2.4f, 1.8f },
-        {  24.f,  -4.f, 2.4f, 2.4f, 1.8f },
+        {  -8.f,   4.f, 3.0f, 1.4f, 1.3f, 0 },   // rock
+        {   9.f,   2.f, 2.6f, 1.6f, 1.2f, 1 },   // sandbags
+        {   0.f,  -6.f, 1.4f, 3.4f, 1.3f, 1 },   // sandbags — forward centre position
+        { -16.f, -12.f, 3.6f, 1.4f, 1.5f, 2 },   // rubble
+        {   1.f, -12.f, 4.2f, 1.4f, 1.4f, 0 },   // rock
+        {  16.f, -13.f, 3.6f, 1.4f, 1.5f, 2 },   // rubble
+        {  -9.f, -22.f, 2.2f, 2.2f, 1.7f, 1 },   // sandbags
+        {   9.f, -22.f, 2.2f, 2.2f, 1.7f, 1 },   // sandbags
+        {   0.f, -28.f, 5.0f, 1.4f, 1.3f, 0 },   // rock
+        { -24.f,  -2.f, 2.4f, 2.4f, 1.8f, 2 },   // rubble
+        {  24.f,  -4.f, 2.4f, 2.4f, 1.8f, 0 },   // rock
     };
     for (const auto& c : covers) {
         float gy = HeightAt(c.x, c.z);
         LevelProp p {
             { { c.x - c.w * 0.5f, gy,        c.z - c.d * 0.5f },
               { c.x + c.w * 0.5f, gy + c.h,  c.z + c.d * 0.5f } },
-            C_COVER
+            C_COVER,
+            c.kind
         };
         props.push_back(p);
         colliders.push_back(p.bounds);
+    }
+}
+
+// Non-collider ground clutter — bushes, dead trees, small rocks — scattered
+// across the valley floor purely for visual density (see the plan doc's
+// section 5, item 3: bare procedural terrain + coloured cover boxes was the
+// single biggest "looks cheap" contributor since it's on screen for the
+// entire real gameplay, not just cutscenes). Deterministic (fixed loop, no
+// GetRandomValue) so the same seed always gives the same layout.
+void Level::PlaceDecor() {
+    decor.clear();
+    const int kCount = 56;
+    for (int i = 0; i < kCount; i++) {
+        float u = Hash2(i * 3 + 1, 17);
+        float v = Hash2(i * 3 + 2, 91);
+        float x = (u * 2.f - 1.f) * terrainExtent * 0.92f;
+        float z = (v * 2.f - 1.f) * terrainExtent * 0.92f;
+        float y = HeightAt(x, z);
+
+        // Bias by normalized height: bushes on the flatter valley floor,
+        // small rocks and dead trees more common on the higher slopes —
+        // mirrors TerrainColor's own height bands so clutter matches the
+        // ground it's sitting on instead of looking scattered at random.
+        float hNorm = Clamp(y / terrainMaxH, 0.f, 1.f);
+        float kindRoll = Hash2(i * 5 + 3, 43);
+        int kind;
+        if (hNorm < 0.30f)      kind = (kindRoll < 0.75f) ? 0 : 2;   // bush, rare rock
+        else if (hNorm < 0.60f) kind = (kindRoll < 0.40f) ? 0 : (kindRoll < 0.75f ? 1 : 2);
+        else                    kind = (kindRoll < 0.55f) ? 2 : 1;   // rock-heavy, occasional dead tree
+
+        float scale = 0.7f + Hash2(i * 7 + 5, 61) * 0.7f;
+        float yaw   = Hash2(i * 11 + 9, 29) * 360.f;
+        unsigned int seed = (unsigned int)(i * 2654435761u + 1);
+
+        decor.push_back({ { x, y, z }, scale, yaw, kind, seed });
     }
 }
 
@@ -223,6 +262,7 @@ void Level::LoadTestLevel() {
     enemySpawns.clear();
 
     PlaceProps();
+    PlaceDecor();
 
     // Player starts on the valley floor, facing north (-Z) into the basin.
     playerSpawn = { { 0.f, HeightAt(0.f, 30.f), 30.f }, 180.f };
@@ -251,17 +291,30 @@ void Level::Draw() const {
     if (terrainLoaded)
         DrawModel(terrain, { 0.f, 0.f, 0.f }, 1.f, WHITE);
 
-    // Cover props as shaded boxes
+    // Cover — same collider footprint as always (see PlaceProps), drawn as
+    // a rock cluster / sandbag wall / rubble pile instead of a flat box.
     for (const auto& p : props) {
         float w  = p.bounds.max.x - p.bounds.min.x;
         float h  = p.bounds.max.y - p.bounds.min.y;
         float d  = p.bounds.max.z - p.bounds.min.z;
-        float cx = (p.bounds.min.x + p.bounds.max.x) * 0.5f;
-        float cy =  p.bounds.min.y + h * 0.5f;
-        float cz = (p.bounds.min.z + p.bounds.max.z) * 0.5f;
-        DrawCube({ cx, cy, cz }, w, h, d, p.color);
-        DrawCubeWires({ cx, cy, cz }, w, h, d,
-                      { p.color.r, p.color.g, p.color.b, 70 });
+        Vector3 floorPos = { (p.bounds.min.x + p.bounds.max.x) * 0.5f,
+                              p.bounds.min.y,
+                              (p.bounds.min.z + p.bounds.max.z) * 0.5f };
+        unsigned int seed = (unsigned int)(fabsf(floorPos.x) * 131.f + fabsf(floorPos.z) * 977.f) + 1u;
+        switch (p.kind) {
+            case 1:  Props::DrawSandbagWall(floorPos, w, d, h, 0.f, seed); break;
+            case 2:  Props::DrawRubblePile(floorPos, w, d, h, seed);       break;
+            default: Props::DrawRockCluster(floorPos, w, d, h, seed);      break;
+        }
+    }
+
+    // Non-collider ground clutter (see PlaceDecor).
+    for (const auto& dp : decor) {
+        switch (dp.kind) {
+            case 1:  Props::DrawDeadTree(dp.pos, dp.scale, dp.yawDeg, dp.seed);  break;
+            case 2:  Props::DrawRockSmall(dp.pos, dp.scale, dp.seed);           break;
+            default: Props::DrawBush(dp.pos, dp.scale, dp.seed);                break;
+        }
     }
 }
 

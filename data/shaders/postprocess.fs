@@ -7,6 +7,15 @@ uniform sampler2D texture0;
 uniform float time;
 uniform float grainIntensity;
 
+// Per-act colour grade — Game.cpp sets these per cutscene scene (see
+// Game::GetGradeForScene); the main menu (Menu.cpp) never touches them, so
+// both leave them at the neutral defaults set right after LoadShader().
+// gradeTint multiplies colour (1,1,1 = no change), gradeContrast pivots
+// around mid-grey (1.0 = no change) — kept deliberately simple (no LUT)
+// rather than a scene-specific shader per act.
+uniform vec3  gradeTint;
+uniform float gradeContrast;
+
 out vec4 finalColor;
 
 float rand(vec2 co) {
@@ -25,6 +34,11 @@ void main() {
     vec2  d   = uv - 0.5;
     float vig = 1.0 - dot(d, d) * 3.2;
     col.rgb  *= clamp(vig, 0.0, 1.0);
+
+    // Per-act grade — contrast pivots around mid-grey, then tint multiplies.
+    col.rgb = (col.rgb - 0.5) * gradeContrast + 0.5;
+    col.rgb *= gradeTint;
+    col.rgb = clamp(col.rgb, 0.0, 1.0);
 
     finalColor = col;
 }

@@ -31,6 +31,14 @@ struct Weapon {
     float swayY        = 0.f;
     float animTimer    = 0.f;   // time accumulator for animation stepping
 
+    // Procedural view-model motion — neither gun path (real AK rig, whose
+    // only clip is a mislabeled single "Scene" pose, or the procedural
+    // fallback) has an actual fire/reload animation, so these drive the
+    // whole view-model (gun + hands together) by translating `pos` in
+    // DrawViewModel instead. See Update() for how each evolves.
+    float fireKick   = 0.f;   // 1 on each shot, decays fast — punch back+up
+    float reloadDip  = 0.f;   // 0..1 hump over the reload window — dips down+back
+
     // Muzzle flash: a short-lived procedural flare drawn at the barrel tip on
     // every shot (see TryFire / DrawMuzzleFlash). No sprite asset needed.
     float muzzleFlashTimer = 0.f;
@@ -61,6 +69,19 @@ struct Weapon {
     Texture2D akTextures[5]  = {};
     bool      akTexturesLoaded = false;
 
+    // Real hand mesh (data/models/downloaded/RiggedHand_JToastie.glb —
+    // J-Toastie, poly.pizza, CC-BY 3.0) replacing the old boxy procedural
+    // fists (DrawProceduralHands, kept below as the fallback if this fails
+    // to load). Drawn in its bind pose only, twice, at hand-tuned rigid
+    // transforms (see DrawRealHands) — GPU-skinning it through the shared
+    // skinning shader collapsed every vertex to the origin for this asset
+    // (bone matrices came back effectively uninitialised despite its one
+    // animation clip loading and validating fine; not worth chasing further
+    // since the bind pose alone — fingers spread, proper 5-finger geometry —
+    // already reads far better than the old boxes).
+    Model handModel       = {};
+    bool  handModelLoaded = false;
+
     // Each array holds one ModelAnimation loaded from a separate animation file.
     ModelAnimation* animIdle      = nullptr; int animIdleCount   = 0; int frameIdle   = 0;
     ModelAnimation* animFire      = nullptr; int animFireCount   = 0; int frameFire   = 0;
@@ -90,5 +111,12 @@ struct Weapon {
 
 private:
     void DrawProcedural(Vector3 pos, float yawDeg, float pitchDeg) const;
+    // Procedural low-poly hands gripping the weapon (see .cpp for why: the
+    // real rig's own arm/hand meshes are corrupted source geometry and are
+    // excluded entirely, and the procedural gun never had hands either —
+    // left the view-model as a gun floating with no arms attached).
+    void DrawProceduralHands(Vector3 pos, float yawDeg, float pitchDeg) const;
+    // Real hand mesh, used instead of DrawProceduralHands when handModelLoaded.
+    void DrawRealHands(Vector3 pos, float yawDeg, float pitchDeg) const;
     void DrawMuzzleFlash(Vector3 muzzlePos, Vector3 fwd, Vector3 right, Vector3 up) const;
 };
