@@ -2,6 +2,20 @@
 #include "raymath.h"
 #include <cmath>
 
+PlayerInput PlayerInput::Read(const GameConfig& cfg) {
+    PlayerInput in;
+    in.forward  = IsKeyDown(cfg.keyForward);
+    in.backward = IsKeyDown(cfg.keyBackward);
+    in.left     = IsKeyDown(cfg.keyLeft);
+    in.right    = IsKeyDown(cfg.keyRight);
+    in.sprint   = IsKeyDown(cfg.keySprint);
+    in.crouch   = IsKeyDown(cfg.keyCrouch);
+    in.jump     = IsKeyDown(cfg.keyJump);
+    in.ads      = IsMouseButtonDown(MOUSE_RIGHT_BUTTON);   // aim down sights
+    in.look     = GetMouseDelta();
+    return in;
+}
+
 void Player::Init(Vector3 spawnPos, float spawnYaw, float extent) {
     worldExtent = extent;
     yaw       = spawnYaw;
@@ -14,11 +28,18 @@ void Player::Init(Vector3 spawnPos, float spawnYaw, float extent) {
     bobTimer  = 0.f;
     bobOffset = 0.f;
 
-    camera.position   = { spawnPos.x, spawnPos.y + kEyeHeight, spawnPos.z };
+    eyeHeight = kEyeHeight;
+    foot      = spawnPos;
+
     camera.up         = { 0.f, 1.f, 0.f };
     camera.fovy       = 75.f;
     camera.projection = CAMERA_PERSPECTIVE;
-    camera.target     = Vector3Add(camera.position, GetForward());
+    UpdateCamera();
+}
+
+void Player::UpdateCamera() {
+    camera.position = { foot.x, foot.y + eyeHeight + bobOffset, foot.z };
+    camera.target   = Vector3Add(camera.position, GetForward());
 }
 
 float Player::CurrentEyeHeight() const {
@@ -36,13 +57,12 @@ Vector3 Player::GetRight() const {
     return { -cosf(yr), 0.f, sinf(yr) };
 }
 
-void Player::UpdateLook(float dt, const GameConfig& cfg) {
-    // ADS: right mouse button
-    float adsTarget = IsMouseButtonDown(MOUSE_RIGHT_BUTTON) ? 1.f : 0.f;
+void Player::UpdateLook(float dt, const GameConfig& cfg, const PlayerInput& in) {
+    float adsTarget = in.ads ? 1.f : 0.f;
     adsAmount = Lerp(adsAmount, adsTarget, dt * 14.f);
 
     // Sensitivity reduced while ADSing for precision
-    Vector2 md   = GetMouseDelta();
+    Vector2 md   = in.look;
     float   sens = cfg.mouseSensitivity * 0.08f * (1.f - adsAmount * 0.35f);
     yaw   -= md.x * sens;
     pitch += (cfg.invertY ? md.y : -md.y) * sens;
@@ -51,23 +71,50 @@ void Player::UpdateLook(float dt, const GameConfig& cfg) {
     if (yaw <    0.f) yaw += 360.f;
 }
 
-void Player::UpdateMove(float dt, const GameConfig& cfg,
+// On ground steeper than kMaxSlope the step loses its uphill part, so the rim
+// can't be climbed (or jumped up). Downhill and sideways stay free: nobody can
+// get stuck on a slope.
+Vector3 Player::LimitSlope(Vector3 step, const GroundFn& ground) const {
+    if (!ground) return step;
+    const float e  = 0.75f;
+    float tx = foot.x + step.x, tz = foot.z + step.z;
+    float gx = (ground(tx + e, tz) - ground(tx - e, tz)) / (2.f * e);
+    float gz = (ground(tx, tz + e) - ground(tx, tz - e)) / (2.f * e);
+    float g  = sqrtf(gx * gx + gz * gz);
+    if (g <= kMaxSlope) return step;
+
+    float here = ground(foot.x, foot.z);
+    if (ground(tx, tz) <= here) return step;
+
+    gx /= g;
+    gz /= g;
+    float uphill = step.x * gx + step.z * gz;
+    if (uphill > 0.f) {
+        step.x -= gx * uphill;
+        step.z -= gz * uphill;
+    }
+    // Rest of the rise (curved contour): slide back down by that much.
+    float rise = ground(foot.x + step.x, foot.z + step.z) - here;
+    if (rise > 0.f) {
+        step.x -= gx * rise / g;
+        step.z -= gz * rise / g;
+    }
+    return step;
+}
+
+void Player::UpdateMove(float dt, const PlayerInput& in,
                          const std::vector<BoundingBox>& colliders,
                          const GroundFn& ground) {
-    float eyeH = CurrentEyeHeight();
-    Vector3 foot = {
-        camera.position.x,
-        camera.position.y - eyeH,
-        camera.position.z
-    };
+    bool mF       = in.forward;
+    bool mB       = in.backward;
+    bool mL       = in.left;
+    bool mR       = in.right;
+    crouching     = in.crouch;
+    sprinting     = in.sprint && mF && !crouching;
+    bool doJump   = in.jump && grounded && !crouching;
 
-    bool mF       = IsKeyDown(cfg.keyForward);
-    bool mB       = IsKeyDown(cfg.keyBackward);
-    bool mL       = IsKeyDown(cfg.keyLeft);
-    bool mR       = IsKeyDown(cfg.keyRight);
-    crouching     = IsKeyDown(cfg.keyCrouch);
-    sprinting     = IsKeyDown(cfg.keySprint) && mF && !crouching;
-    bool doJump   = IsKeyDown(cfg.keyJump)   && grounded && !crouching;
+    float eyeStep = (kEyeHeight - kCrouchEye) / kCrouchTime * dt;
+    eyeHeight    += Clamp(CurrentEyeHeight() - eyeHeight, -eyeStep, eyeStep);
 
     float speed = crouching ? kCrouchSpeed : (sprinting ? kSprintSpeed : kWalkSpeed);
 
@@ -95,8 +142,9 @@ void Player::UpdateMove(float dt, const GameConfig& cfg,
         bobOffset = Lerp(bobOffset, 0.f, dt * 8.f);
     }
 
-    foot.x += dir.x * speed * dt;
-    foot.z += dir.z * speed * dt;
+    Vector3 step = LimitSlope(Vector3Scale(dir, speed * dt), ground);
+    foot.x += step.x;
+    foot.z += step.z;
 
     // Keep the player on the terrain mesh (avoid walking off into the void).
     float lim = worldExtent - 1.f;
@@ -106,11 +154,15 @@ void Player::UpdateMove(float dt, const GameConfig& cfg,
     // Vertical: gravity + jump, with the ground following the terrain height.
     float groundY = ground ? ground(foot.x, foot.z) : 0.f;
 
-    if (doJump) velY = kJumpVel;
+    if (doJump) {
+        velY     = kJumpVel;
+        grounded = false;
+    }
+    // Exact for constant gravity, so the jump apex doesn't depend on FPS.
+    foot.y += velY * dt + 0.5f * kGravity * dt * dt;
     velY   += kGravity * dt;
-    foot.y += velY * dt;
 
-    if (foot.y <= groundY) {
+    if (foot.y <= groundY || (grounded && foot.y - groundY < kStepDown)) {
         foot.y   = groundY;
         velY     = 0.f;
         grounded = true;
@@ -118,16 +170,13 @@ void Player::UpdateMove(float dt, const GameConfig& cfg,
         grounded = false;
     }
 
-    eyeH = CurrentEyeHeight();
-    camera.position = { foot.x, foot.y + eyeH + bobOffset, foot.z };
     ResolveColliders(colliders);
-    camera.target = Vector3Add(camera.position, GetForward());
+    UpdateCamera();
 }
 
 void Player::ResolveColliders(const std::vector<BoundingBox>& colliders) {
-    float eyeH  = CurrentEyeHeight();
-    float footY = camera.position.y - eyeH;
-    float topY  = camera.position.y;
+    float footY = foot.y;
+    float topY  = foot.y + eyeHeight;
 
     for (const auto& box : colliders) {
         if (topY < box.min.y || footY > box.max.y) continue;
@@ -137,26 +186,25 @@ void Player::ResolveColliders(const std::vector<BoundingBox>& colliders) {
         float ex = (box.max.x - box.min.x) * 0.5f + kRadius;
         float ez = (box.max.z - box.min.z) * 0.5f + kRadius;
 
-        float dx = camera.position.x - cx;
-        float dz = camera.position.z - cz;
+        float dx = foot.x - cx;
+        float dz = foot.z - cz;
 
         if (fabsf(dx) < ex && fabsf(dz) < ez) {
             float ox = ex - fabsf(dx);
             float oz = ez - fabsf(dz);
             if (ox < oz)
-                camera.position.x += (dx < 0.f ? -ox : ox);
+                foot.x += (dx < 0.f ? -ox : ox);
             else
-                camera.position.z += (dz < 0.f ? -oz : oz);
+                foot.z += (dz < 0.f ? -oz : oz);
         }
     }
-    camera.target = Vector3Add(camera.position, GetForward());
 }
 
-void Player::Update(float dt, const GameConfig& cfg,
+void Player::Update(float dt, const GameConfig& cfg, const PlayerInput& in,
                     const std::vector<BoundingBox>& colliders,
                     const GroundFn& ground) {
-    UpdateLook(dt, cfg);
-    UpdateMove(dt, cfg, colliders, ground);
+    UpdateLook(dt, cfg, in);
+    UpdateMove(dt, in, colliders, ground);
 }
 
 void Player::TakeDamage(float dmg) {

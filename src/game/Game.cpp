@@ -733,13 +733,14 @@ void Game::Update(float dt) {
         return;
     }
 
-    player.Update(dt, *config, level.Colliders(),
+    // Unattended screenshot runs ignore whatever the mouse is doing.
+    PlayerInput in;
+    if (!DevArgs::Get().Unattended()) in = PlayerInput::Read(*config);
+
+    player.Update(dt, *config, in, level.Colliders(),
                   [this](float x, float z) { return level.HeightAt(x, z); });
 
-    // Determine whether player is moving (for weapon walk animation)
-    bool playerMoving = IsKeyDown(config->keyForward) || IsKeyDown(config->keyBackward)
-                     || IsKeyDown(config->keyLeft)    || IsKeyDown(config->keyRight);
-    weapon.Update(dt, playerMoving, GetMouseDelta());
+    weapon.Update(dt, in.Moving(), in.look);
 
     // Recoil's one-time camera kick lives in HandleShooting(), applied exactly
     // once per shot when TryFire() succeeds — see the comment there.
