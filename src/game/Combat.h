@@ -14,10 +14,36 @@ struct BulletHit {
     Vector3 point    = {};
     Vector3 normal   = {};
     int     enemy    = -1;   // index into the enemies vector, -1 = world
+    bool    killed   = false;
 };
+
+struct EnemyShot {
+    Vector3 from       = {};
+    Vector3 to         = {};      // where the bullet stopped
+    Vector3 normal     = {};
+    bool    hitPlayer  = false;
+    bool    hitWorld   = false;
+};
+
+constexpr float kHearShotRange  = 80.f;
+constexpr float kNeighbourRange = 25.f;   // notices a death this close
+constexpr int   kMaxAimed       = 2;      // attack tokens
+
+// Chance that one aimed enemy bullet hits a player in plain sight.
+float EnemyAccuracy(float dist, bool evasive);
 
 // First thing a player's bullet meets: cover, terrain or a living enemy.
 BulletHit TraceBullet(Ray ray, float range, const Level& level,
                       const std::vector<Enemy>& enemies);
+
+// One player bullet: trace, damage, and everyone who hears, feels or sees it
+// reacts.
+BulletHit FirePlayerBullet(Ray ray, float range, float damage, const Level& level,
+                           std::vector<Enemy>& enemies);
+
+// Runs every enemy for a frame, hands out the attack tokens and resolves their
+// bullets (appended to shots). Returns the damage done to the player.
+float UpdateEnemies(float dt, const EnemyTarget& target, const Level& level,
+                    std::vector<Enemy>& enemies, std::vector<EnemyShot>& shots);
 
 } // namespace Combat

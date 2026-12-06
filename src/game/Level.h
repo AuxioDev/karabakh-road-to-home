@@ -13,6 +13,7 @@ struct TriggerVolume {
 struct SpawnPoint {
     Vector3 position;
     float   yawDeg;
+    float   sightRange = 45.f;   // enemy spawns: how far it notices the player
 };
 
 struct LevelProp {

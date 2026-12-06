@@ -8,6 +8,7 @@
 #include "game/Weapon.h"
 #include "game/Enemy.h"
 #include "game/Combat.h"
+#include "game/CombatFx.h"
 #include "game/Hud.h"
 #include "game/Cutscene.h"
 #include "game/Particles.h"
@@ -112,6 +113,7 @@ private:
     Level              level;
     Weapon             weapon;
     std::vector<Enemy> enemies;
+    CombatFx           combatFx;
     Hud                hud;
     Cutscene           cutscene;
 

@@ -509,6 +509,7 @@ void Game::OpenOutroNarrative() {
 
 void Game::SpawnEnemies() {
     enemies.clear();
+    combatFx.Reset();
     for (const auto& sp : level.enemySpawns) {
         float yr   = DEG2RAD * sp.yawDeg;
         float wx   = sp.position.x + sinf(yr) * 8.f;
@@ -520,6 +521,7 @@ void Game::SpawnEnemies() {
         Vector3 wp2 = { wx, level.HeightAt(wx, wz), wz };
         Enemy e;
         e.Init(sp.position, sp.yawDeg, { sp.position, wp2 });
+        e.sightRange = sp.sightRange;
         enemies.push_back(e);
     }
 }
@@ -548,33 +550,23 @@ void Game::HandleShooting() {
         player.pitch = Clamp(player.pitch + weapon.recoilPitch, -89.f, 89.f);
 
         Ray ray = { player.camera.position, player.GetForward() };
-        Combat::BulletHit hit = Combat::TraceBullet(ray, weapon.range, level, enemies);
-        if (hit.enemy >= 0) {
-            enemies[hit.enemy].TakeDamage(weapon.damage);
-            if (!enemies[hit.enemy].IsAlive())
-                Audio::PlaySfx("data/audio/sfx/enemy_death.wav");
-        }
+        Combat::BulletHit hit = Combat::FirePlayerBullet(ray, weapon.range, weapon.damage, level, enemies);
+        if (hit.killed) Audio::PlaySfx("data/audio/sfx/enemy_death.wav");
     }
 }
 
 void Game::UpdateEnemies(float dt) {
-    // Use approximate chest position so LOS to player feels fair
-    Vector3 playerPos = {
-        player.camera.position.x,
-        player.camera.position.y - 0.4f,
-        player.camera.position.z
-    };
+    EnemyTarget target;
+    target.eye     = player.camera.position;
+    target.chest   = { target.eye.x, target.eye.y - 0.4f, target.eye.z };
+    target.evasive = player.crouching || player.sprinting;
 
-    for (auto& e : enemies) {
-        e.Update(dt, playerPos, level);
-        // Keep the enemy planted on the terrain surface.
-        e.position.y = level.HeightAt(e.position.x, e.position.z);
-
-        if (e.IsAlive() && e.firedThisFrame) {
-            e.firedThisFrame = false;
-            player.TakeDamage(e.attackDamage);
-            hitFlash = 0.3f;
-        }
+    std::vector<Combat::EnemyShot> shots;
+    float damage = Combat::UpdateEnemies(dt, target, level, enemies, shots);
+    for (const auto& s : shots) combatFx.EnemyShot(s.from, s.to);
+    if (damage > 0.f) {
+        player.TakeDamage(damage);
+        hitFlash = 0.3f;
     }
 
     bool anyAlive  = false;
@@ -744,6 +736,7 @@ void Game::Update(float dt) {
 
     // Recoil's one-time camera kick lives in HandleShooting(), applied exactly
     // once per shot when TryFire() succeeds — see the comment there.
+    combatFx.Update(dt);
     HandleShooting();
     UpdateEnemies(dt);
 
@@ -796,6 +789,7 @@ void Game::Draw() {
             if (soldierLoaded) e.DrawWithModel(soldierModel);
             else               e.Draw();
         }
+        combatFx.Draw();
     EndMode3D();
 
     // ── Viewmodel pass (depth-test disabled so weapon is always on top) ──────
@@ -1110,10 +1104,10 @@ void Game::DrawCutscene() {
                 }
                 Enemy actor;
                 actor.position = a.position;
-                actor.yaw      = a.yawDeg;
+                actor.yaw      = a.yawDeg + 180.f;   // scene yaws were authored with the model reversed
                 if (a.dead) {
                     actor.state      = EnemyState::DEAD;
-                    actor.yaw        = -180.f;   // the body's framing was authored unrotated
+                    actor.yaw        = 0.f;   // the body's framing was authored unrotated
                     actor.deathTimer = Enemy::kDeathFallTime;
                 } else {
                     actor.state = EnemyState::PATROL;

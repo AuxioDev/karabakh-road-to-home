@@ -35,13 +35,14 @@ void CombatFx::Draw() const {
         float head = fminf(t.age * kTracerSpeed, t.length);
         float tail = fmaxf(t.age * kTracerSpeed - kTracerLength, 0.f);
         if (tail >= head) continue;
-        DrawCylinderEx(Vector3Add(t.from, Vector3Scale(t.dir, tail)),
-                       Vector3Add(t.from, Vector3Scale(t.dir, head)),
-                       0.008f, 0.025f, 5, { 255, 216, 130, 230 });
+        Vector3 a = Vector3Add(t.from, Vector3Scale(t.dir, tail));
+        Vector3 b = Vector3Add(t.from, Vector3Scale(t.dir, head));
+        DrawCylinderEx(a, b, 0.004f, 0.012f, 5, { 255, 216, 130, 230 });
+        DrawLine3D(a, b, { 255, 216, 130, 230 });   // keeps it visible far away
     }
     for (const auto& f : flashes) {
         float k = 1.f - f.age / kFlashTime;
-        DrawSphereEx(f.pos, 0.16f * (0.5f + k), 6, 8, { 255, 244, 190, 255 });
-        DrawSphereEx(f.pos, 0.34f * (0.5f + k), 6, 8, { 255, 190, 80, 90 });
+        DrawSphereEx(f.pos, 0.10f * (0.5f + k), 6, 8, { 255, 244, 190, 255 });
+        DrawSphereEx(f.pos, 0.20f * (0.5f + k), 6, 8, { 255, 190, 80, 90 });
     }
 }

@@ -30,6 +30,13 @@ Ray Toward(Vector3 from, Vector3 to) {
     return { from, Vector3Normalize(Vector3Subtract(to, from)) };
 }
 
+EnemyTarget StandingTarget(Vector3 foot) {
+    EnemyTarget t;
+    t.eye   = { foot.x, foot.y + Player::kEyeHeight, foot.z };
+    t.chest = { foot.x, foot.y + Player::kEyeHeight - 0.4f, foot.z };
+    return t;
+}
+
 // ── Row 2: one world ray for bullets and sight ───────────────────────────────
 
 // Does a bullet from the player's eye at `from` reach an enemy's chest at `at`,
@@ -38,7 +45,7 @@ void ShootAndSee(const Level& level, Vector3 from, Vector3 at, bool& damaged, bo
     std::vector<Enemy> es(1);
     float yaw = RAD2DEG * atan2f(from.x - at.x, from.z - at.z);
     es[0].Init(at, yaw, {});
-    es[0].detectionRange = 60.f;
+    es[0].sightRange = 60.f;
 
     Vector3 eye = { from.x, from.y + 1.75f, from.z };
     Combat::BulletHit h = Combat::TraceBullet(Toward(eye, { at.x, at.y + 1.1f, at.z }), 300.f, level, es);
@@ -46,7 +53,7 @@ void ShootAndSee(const Level& level, Vector3 from, Vector3 at, bool& damaged, bo
 
     seen = false;
     for (int i = 0; i < 180; i++) {
-        es[0].Update(1.f / 60.f, { eye.x, eye.y - 0.4f, eye.z }, level);
+        es[0].Update(1.f / 60.f, StandingTarget(from), level);
         if (es[0].state != EnemyState::PATROL) seen = true;
     }
 }
@@ -217,6 +224,245 @@ void TestMovement(const Level& level) {
     }
 }
 
+// ── Row 4: enemy AI ──────────────────────────────────────────────────────────
+
+bool InsideCollider(const Level& level, Vector3 p) {
+    for (const auto& b : level.Colliders())
+        if (p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z) return true;
+    return false;
+}
+
+std::vector<Enemy> LevelEnemies(const Level& level) {   // as Game::SpawnEnemies
+    std::vector<Enemy> es;
+    for (const auto& sp : level.enemySpawns) {
+        float yr = DEG2RAD * sp.yawDeg;
+        Enemy e;
+        e.Init(sp.position, sp.yawDeg,
+               { sp.position, OnGround(level, sp.position.x + sinf(yr) * 8.f, sp.position.z + cosf(yr) * 8.f) });
+        e.sightRange = sp.sightRange;
+        es.push_back(e);
+    }
+    return es;
+}
+
+// Seconds until `count` enemies `dist` m away kill a player who just stands
+// there, counted from the moment he becomes visible.
+float TimeToDie(const Level& level, int count, float dist, bool evasive, unsigned seed, int& maxTokens) {
+    SetRandomSeed(seed);
+    Vector3 foot = OnGround(level, 0.f, 24.f);
+    std::vector<Enemy> es(count);
+    for (int i = 0; i < count; i++) {
+        float a = DEG2RAD * (180.f + (i - (count - 1) * 0.5f) * 14.f);
+        es[i].Init(OnGround(level, foot.x + sinf(a) * dist, foot.z + cosf(a) * dist), RAD2DEG * a + 180.f, {});
+    }
+    EnemyTarget t = StandingTarget(foot);
+    t.evasive = evasive;
+    float hp = 100.f;
+    for (int f = 0; f < 60 * 120; f++) {
+        std::vector<Combat::EnemyShot> shots;
+        hp -= Combat::UpdateEnemies(1.f / 60.f, t, level, es, shots);
+        int tokens = 0;
+        for (const auto& e : es) tokens += e.hasToken;
+        maxTokens = tokens > maxTokens ? tokens : maxTokens;
+        if (hp <= 0.f) return f / 60.f;
+    }
+    return 120.f;
+}
+
+float MeanTimeToDie(const Level& level, int count, float dist, bool evasive, int* tokens = nullptr) {
+    float sum = 0.f;
+    int   maxTokens = 0;
+    for (unsigned s = 1; s <= 200; s++) sum += TimeToDie(level, count, dist, evasive, s, maxTokens);
+    if (tokens) *tokens = maxTokens;
+    return sum / 200.f;
+}
+
+void TestAwareness(const Level& level) {
+    const float dt = 1.f / 60.f;
+    std::vector<Combat::EnemyShot> shots;
+
+    auto notices = [&](float dist, float yaw, float sight) {
+        SetRandomSeed(1);
+        std::vector<Enemy> es(1);
+        es[0].Init(OnGround(level, 0.f, 24.f - dist), yaw, {});
+        es[0].sightRange = sight;
+        EnemyTarget t = StandingTarget(OnGround(level, 0.f, 24.f));
+        for (int i = 0; i < 60; i++) Combat::UpdateEnemies(dt, t, level, es, shots);
+        return es[0].state != EnemyState::PATROL;
+    };
+    bool front = notices(15.f, 0.f, 45.f), side = notices(15.f, 50.f, 45.f);
+    bool back  = notices(15.f, 100.f, 45.f), cut = notices(15.f, 0.f, 12.f);
+    Check("sight cone and per-spawn range", front && side && !back && !cut,
+          "15 m: front %d, 50 deg %d, 100 deg %d, range 12 m %d", front, side, back, cut);
+
+    // A shot into the air from 40 m, enemy facing away.
+    Vector3     foot = OnGround(level, 4.f, 24.f);
+    EnemyTarget t    = StandingTarget(foot);
+    Ray         up   = { t.eye, { 0.f, 1.f, 0.f } };
+    SetRandomSeed(1);
+    std::vector<Enemy> es(1);
+    es[0].Init(OnGround(level, 4.f, -16.f), 180.f, {});
+    Combat::FirePlayerBullet(up, 300.f, 25.f, level, es);
+    float alerted = -1.f, acting = -1.f;
+    for (int f = 0; f < 120; f++) {
+        if (alerted < 0.f && es[0].state != EnemyState::PATROL) alerted = f * dt;
+        if (acting < 0.f && alerted >= 0.f && es[0].state != EnemyState::ALERT) acting = f * dt;
+        Combat::UpdateEnemies(dt, t, level, es, shots);
+    }
+    Check("shot from 40 m alerts within 1 s", alerted >= 0.f && alerted < 1.f && acting >= 0.f && acting < 1.f,
+          "alert at %.2f s, acting at %.2f s", alerted, acting);
+
+    es[0].Init(OnGround(level, 4.f, -65.f), 180.f, {});
+    Combat::FirePlayerBullet(up, 300.f, 25.f, level, es);
+    Check("shot from 89 m is not heard", es[0].state == EnemyState::PATROL, "-");
+
+    // Hit and neighbour's death from 90+ m, beyond hearing.
+    Ray ray = Toward(OnGround(level, 4.f, 73.f, 30.f), OnGround(level, 4.f, -16.f, 1.1f));
+    es.resize(2);
+    es[0].Init(OnGround(level, 4.f, -16.f), 180.f, {});
+    es[1].Init(OnGround(level, 20.f, -16.f), 180.f, {});
+    Combat::FirePlayerBullet(ray, 300.f, 25.f, level, es);
+    Check("a hit alerts the one hit", es[0].hp == 75.f && es[0].state == EnemyState::ALERT &&
+          es[1].state == EnemyState::PATROL, "hp %.0f", es[0].hp);
+    bool killed = Combat::FirePlayerBullet(ray, 300.f, 100.f, level, es).killed;
+    Check("a death alerts the neighbour", killed && es[1].state == EnemyState::ALERT, "killed=%d", killed);
+
+    // Lost player: last known position, look around, go home.
+    SetRandomSeed(2);
+    es.resize(1);
+    Vector3 home = OnGround(level, 4.f, -2.f), heardAt = OnGround(level, -2.f, 18.f);
+    es[0].Init(home, 180.f, { home });
+    es[0].Alert(heardAt);
+    EnemyTarget away = StandingTarget(OnGround(level, 24.f, -70.f));
+    float closest = 1e9f;
+    for (int f = 0; f < 60 * 40; f++) {
+        Combat::UpdateEnemies(dt, away, level, es, shots);
+        closest = fminf(closest, Vector3Distance(es[0].position, heardAt));
+    }
+    float left = Vector3Distance(es[0].position, home);
+    Check("searches last known position, returns", closest < 1.f && left < 1.f && es[0].state == EnemyState::PATROL,
+          "got within %.2f m, ended %.2f m from post", closest, left);
+}
+
+void TestFights(const Level& level) {
+    const float dt = 1.f / 60.f;
+    std::vector<Combat::EnemyShot> shots;
+
+    // Sniping from the spawn point: one enemy dropped every 2 s.
+    {
+        int   worstShots = 1000;
+        float worstAlert = 0.f, damage = 0.f;
+        for (unsigned seed = 1; seed <= 20; seed++) {
+            SetRandomSeed(seed);
+            std::vector<Enemy> es = LevelEnemies(level);
+            EnemyTarget t = StandingTarget(level.playerSpawn.position);
+            shots.clear();
+            float alerted = 99.f;
+            for (int f = 0; f < 60 * 10; f++) {
+                if (f % 120 == 0) {
+                    for (auto& e : es) {
+                        Vector3 chest = { e.position.x, e.position.y + 1.1f, e.position.z };
+                        if (!e.IsAlive() || !level.LineClear(t.eye, chest)) continue;
+                        for (int k = 0; k < 4; k++)
+                            Combat::FirePlayerBullet(Toward(t.eye, chest), 300.f, 34.f, level, es);
+                        break;
+                    }
+                }
+                damage += Combat::UpdateEnemies(dt, t, level, es, shots);
+                bool all = true;
+                for (auto& e : es) all = all && e.state != EnemyState::PATROL;
+                if (all) alerted = fminf(alerted, f * dt);
+            }
+            worstShots = (int)shots.size() < worstShots ? (int)shots.size() : worstShots;
+            worstAlert = fmaxf(worstAlert, alerted);
+        }
+        Check("sniping from spawn draws return fire", worstShots >= 8 && worstAlert < 1.f,
+              "20 runs: at least %d enemy shots, all alert in %.2f s, mean damage %.0f", worstShots, worstAlert, damage / 20.f);
+    }
+
+    // Player keeps moving in and out of sight for a minute.
+    int inside = 0, flicker = 0, maxTokens = 0, transitions = 0;
+    for (unsigned seed = 1; seed <= 20; seed++) {
+        SetRandomSeed(seed);
+        std::vector<Enemy> es = LevelEnemies(level);
+        Vector3 spots[4] = { OnGround(level, -8.f, 6.5f), OnGround(level, 25.f, 0.f),
+                             OnGround(level, 0.f, 20.f), OnGround(level, -20.f, 10.f) };
+        std::vector<std::vector<float>> times(es.size());
+        for (int f = 0; f < 60 * 60; f++) {
+            std::vector<EnemyState> before;
+            for (auto& e : es) before.push_back(e.state);
+            EnemyTarget t = StandingTarget(spots[(f / 300 + seed) % 4]);
+            if (f % 240 == 0)
+                Combat::FirePlayerBullet({ t.eye, { 0.f, 1.f, 0.f } }, 300.f, 25.f, level, es);
+            Combat::UpdateEnemies(dt, t, level, es, shots);
+            int tokens = 0;
+            for (size_t i = 0; i < es.size(); i++) {
+                if (InsideCollider(level, es[i].position)) inside++;
+                tokens += es[i].hasToken;
+                if (es[i].state == before[i]) continue;
+                transitions++;
+                times[i].push_back(f * dt);
+                size_t n = times[i].size();
+                if (n > 2 && times[i][n - 1] - times[i][n - 3] < 1.f) flicker++;
+            }
+            maxTokens = tokens > maxTokens ? tokens : maxTokens;
+        }
+    }
+    Check("enemies never inside cover", inside == 0, "%d enemy-frames", inside);
+    Check("no state flicker (over 2 changes/s)", flicker == 0, "%d of %d changes", flicker, transitions);
+    Check("at most 2 aimed shooters of 5", maxTokens == 2, "max %d", maxTokens);
+
+    // Around every cover box, from 8 sides.
+    int bad = 0, routes = 0;
+    for (const auto& b : level.Colliders()) {
+        float cx = (b.min.x + b.max.x) * 0.5f, cz = (b.min.z + b.max.z) * 0.5f;
+        for (int k = 0; k < 8; k++) {
+            float   a    = k * 45.f * DEG2RAD;
+            Vector3 goal = OnGround(level, cx - sinf(a) * 5.f, cz - cosf(a) * 5.f);
+            Vector3 from = OnGround(level, cx + sinf(a) * 5.f, cz + cosf(a) * 5.f);
+            if (InsideCollider(level, goal) || InsideCollider(level, from)) continue;
+            std::vector<Enemy> es(1);
+            es[0].Init(from, 0.f, { goal });
+            es[0].sightRange = 0.f;
+            float got = 1e9f;
+            EnemyTarget t = StandingTarget(OnGround(level, 70.f, 70.f));
+            for (int f = 0; f < 60 * 12; f++) {
+                Combat::UpdateEnemies(dt, t, level, es, shots);
+                got = fminf(got, Vector3Distance(es[0].position, goal));
+            }
+            routes++;
+            if (got > 1.f) bad++;
+        }
+    }
+    Check("walks around cover", bad == 0, "%d of %d routes failed", bad, routes);
+
+    bool  hit = false;
+    float firstShot = 99.f;
+    for (unsigned seed = 1; seed <= 50; seed++) {
+        SetRandomSeed(seed);
+        std::vector<Enemy> es(1);
+        es[0].Init(OnGround(level, 0.f, 18.f), 0.f, {});
+        EnemyTarget t = StandingTarget(OnGround(level, 0.f, 24.f));
+        shots.clear();
+        for (int f = 0; f < 600 && shots.size() < 4; f++) {
+            Combat::UpdateEnemies(dt, t, level, es, shots);
+            if (!shots.empty()) firstShot = fminf(firstShot, f * dt);
+        }
+        for (const auto& s : shots) hit = hit || s.hitPlayer;
+    }
+    Check("reaction, then a missed first burst", !hit && firstShot >= 0.6f && firstShot < 0.9f,
+          "50 runs, first shot at %.2f s", firstShot);
+
+    int   tokens = 0;
+    float two    = MeanTimeToDie(level, 2, 15.f, false);
+    Check("two shooters at 15 m kill in 8-12 s", two >= 8.f && two <= 12.f, "mean %.1f s over 200 runs", two);
+    float five = MeanTimeToDie(level, 5, 15.f, false, &tokens);
+    Check("five are no deadlier than two", fabsf(five - two) < 2.f && tokens == 2, "mean %.1f s", five);
+    printf("INFO  time to die: 1 at 15 m %.1f s; 2 at 8 m %.1f s; 2 at 35 m %.1f s; 2 at 15 m crouched %.1f s\n",
+           MeanTimeToDie(level, 1, 15.f, false), MeanTimeToDie(level, 2, 8.f, false),
+           MeanTimeToDie(level, 2, 35.f, false), MeanTimeToDie(level, 2, 15.f, true));
+}
+
 } // namespace
 
 namespace SelfTest {
@@ -235,6 +481,8 @@ int Run() {
     level.LoadTestLevel();
     TestRaycast(level);
     TestMovement(level);
+    TestAwareness(level);
+    TestFights(level);
 
     printf("%s (%d failed)\n", failures ? "SELFTEST FAILED" : "SELFTEST OK", failures);
     return failures;
