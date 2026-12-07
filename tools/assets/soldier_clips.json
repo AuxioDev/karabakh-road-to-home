@@ -1,0 +1,341 @@
+{
+ "maps": {
+  "ual": {
+   "DEF-pelvis": "DEF-hips",
+   "DEF-spine": "DEF-spine.001",
+   "DEF-Chest": "DEF-spine.003",
+   "DEF-neck": "DEF-neck",
+   "DEF-head": "DEF-head",
+   "DEF-shoulder.L": "DEF-shoulder.L",
+   "DEF-shoulder.R": "DEF-shoulder.R",
+   "DEF-arm.L": "DEF-upper_arm.L",
+   "DEF-arm.R": "DEF-upper_arm.R",
+   "DEF-lowerarm.L": "DEF-forearm.L",
+   "DEF-lowerarm.R": "DEF-forearm.R",
+   "DEF-hand.L": "DEF-hand.L",
+   "DEF-hand.R": "DEF-hand.R",
+   "DEF-leg.L": "DEF-thigh.L",
+   "DEF-leg.R": "DEF-thigh.R",
+   "DEF-shin-L": "DEF-shin.L",
+   "DEF-shin-R": "DEF-shin.R",
+   "DEF-foot.L": "DEF-foot.L",
+   "DEF-foot.R": "DEF-foot.R",
+   "DEF-toes.L": "DEF-toe.L",
+   "DEF-toes.R": "DEF-toe.R"
+  },
+  "swat": {
+   "DEF-pelvis": "Hips",
+   "DEF-spine": "Abdomen",
+   "DEF-Chest": "Chest",
+   "DEF-neck": "Neck",
+   "DEF-head": "Head",
+   "DEF-shoulder.L": "Shoulder.L",
+   "DEF-shoulder.R": "Shoulder.R",
+   "DEF-arm.L": "UpperArm.L",
+   "DEF-arm.R": "UpperArm.R",
+   "DEF-lowerarm.L": "LowerArm.L",
+   "DEF-lowerarm.R": "LowerArm.R",
+   "DEF-hand.L": "Wrist.L",
+   "DEF-hand.R": "Wrist.R",
+   "DEF-leg.L": "UpperLeg.L",
+   "DEF-leg.R": "UpperLeg.R",
+   "DEF-shin-L": "LowerLeg.L",
+   "DEF-shin-R": "LowerLeg.R",
+   "DEF-foot.L": "Foot.L",
+   "DEF-foot.R": "Foot.R"
+  }
+ },
+ "soles": [
+  "DEF-toes.L",
+  "DEF-toes.R",
+  "DEF-foot.L",
+  "DEF-foot.R"
+ ],
+ "clips": [
+  {
+   "name": "Idle",
+   "src": "ual",
+   "from": "Idle_Loop",
+   "rifle": "ready"
+  },
+  {
+   "name": "Aim",
+   "src": "ual",
+   "from": "Pistol_Idle_Loop",
+   "rifle": "aim"
+  },
+  {
+   "name": "Shoot",
+   "src": "ual",
+   "from": "Pistol_Idle_Loop",
+   "rifle": "shoot"
+  },
+  {
+   "name": "Walk",
+   "src": "ual",
+   "from": "Walk_Loop",
+   "rifle": "ready",
+   "inplace": true
+  },
+  {
+   "name": "WalkAim",
+   "src": "ual",
+   "from": "Walk_Loop",
+   "rifle": "aim",
+   "inplace": true
+  },
+  {
+   "name": "Run",
+   "src": "ual",
+   "from": "Jog_Fwd_Loop",
+   "rifle": "port",
+   "inplace": true
+  },
+  {
+   "name": "RunAim",
+   "src": "ual",
+   "from": "Jog_Fwd_Loop",
+   "rifle": "aim",
+   "inplace": true
+  },
+  {
+   "name": "Sprint",
+   "src": "ual",
+   "from": "Sprint_Loop",
+   "rifle": "port",
+   "inplace": true
+  },
+  {
+   "name": "StrafeLeft",
+   "src": "swat",
+   "from": "Run_Left",
+   "rifle": "aim",
+   "inplace": true
+  },
+  {
+   "name": "StrafeRight",
+   "src": "swat",
+   "from": "Run_Right",
+   "rifle": "aim",
+   "inplace": true
+  },
+  {
+   "name": "RunBack",
+   "src": "swat",
+   "from": "Run_Back",
+   "rifle": "aim",
+   "inplace": true
+  },
+  {
+   "name": "CrouchIdle",
+   "src": "ual",
+   "from": "Crouch_Idle_Loop",
+   "rifle": "aim"
+  },
+  {
+   "name": "CrouchWalk",
+   "src": "ual",
+   "from": "Crouch_Fwd_Loop",
+   "rifle": "aim",
+   "inplace": true
+  },
+  {
+   "name": "Hit",
+   "src": "ual",
+   "from": "Hit_Chest",
+   "rifle": "ready"
+  },
+  {
+   "name": "Death",
+   "src": "ual",
+   "from": "Death01"
+  },
+  {
+   "name": "Death2",
+   "src": "swat",
+   "from": "Death"
+  },
+  {
+   "name": "Talk",
+   "src": "ual",
+   "from": "Idle_Talking_Loop"
+  },
+  {
+   "name": "IdleNoGun",
+   "src": "ual",
+   "from": "Idle_Loop"
+  },
+  {
+   "name": "WalkNoGun",
+   "src": "ual",
+   "from": "Walk_Loop",
+   "inplace": true
+  },
+  {
+   "name": "Kneel",
+   "src": "ual",
+   "from": "Fixing_Kneeling"
+  },
+  {
+   "name": "Sit",
+   "src": "ual",
+   "from": "Sitting_Idle_Loop",
+   "ground": true
+  }
+ ],
+ "rifle": {
+  "joints": {
+   "spine": "DEF-spine",
+   "chest": "DEF-Chest",
+   "neck": "DEF-neck",
+   "armR": "DEF-arm.R",
+   "foreR": "DEF-lowerarm.R",
+   "handR": "DEF-hand.R",
+   "armL": "DEF-arm.L",
+   "foreL": "DEF-lowerarm.L",
+   "handL": "DEF-hand.L",
+   "head": "DEF-head",
+   "clavR": "DEF-shoulder.R",
+   "clavL": "DEF-shoulder.L"
+  },
+  "holdR": {
+   "fingers": [
+    0.15,
+    -0.25,
+    1
+   ],
+   "palm": [
+    1,
+    0,
+    -0.1
+   ],
+   "wrist": [
+    -0.03,
+    0.01,
+    -0.085
+   ],
+   "curl": 55,
+   "thumb": 20
+  },
+  "holdL": {
+   "fingers": [
+    -0.55,
+    0.35,
+    0.75
+   ],
+   "palm": [
+    -0.35,
+    1,
+    0
+   ],
+   "wrist": [
+    0.07,
+    -0.03,
+    0.14
+   ],
+   "curl": 38,
+   "thumb": 10
+  },
+  "aim": {
+   "square": true,
+   "lean": 8,
+   "blade": -38,
+   "cheek": 0,
+   "dir": [
+    0,
+    0,
+    1
+   ],
+   "pos": [
+    -0.07,
+    1.45,
+    0.33
+   ],
+   "poleR": [
+    -0.8,
+    -1,
+    0
+   ],
+   "poleL": [
+    0.5,
+    -1,
+    0
+   ]
+  },
+  "ready": {
+   "blade": -12,
+   "local": true,
+   "dir": [
+    0.62,
+    -0.42,
+    0.66
+   ],
+   "pos": [
+    -0.12,
+    1.2,
+    0.27
+   ],
+   "poleR": [
+    -1,
+    -0.6,
+    -0.4
+   ],
+   "poleL": [
+    0.8,
+    -1,
+    0
+   ]
+  },
+  "shoot": {
+   "square": true,
+   "lean": 8,
+   "blade": -38,
+   "cheek": 0,
+   "dir": [
+    0,
+    0,
+    1
+   ],
+   "pos": [
+    -0.07,
+    1.45,
+    0.33
+   ],
+   "poleR": [
+    -0.8,
+    -1,
+    0
+   ],
+   "poleL": [
+    0.5,
+    -1,
+    0
+   ],
+   "kick": 0.05
+  },
+  "port": {
+   "blade": -12,
+   "local": true,
+   "dir": [
+    0.72,
+    0.42,
+    0.5
+   ],
+   "pos": [
+    -0.13,
+    1.17,
+    0.27
+   ],
+   "poleR": [
+    -1,
+    -0.6,
+    -0.4
+   ],
+   "poleL": [
+    0.8,
+    -1,
+    0
+   ]
+  }
+ }
+}

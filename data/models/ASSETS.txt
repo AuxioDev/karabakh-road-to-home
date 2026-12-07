@@ -1,0 +1,18 @@
+Готовые модели и текстуры из чужих работ. Пересборка: tools/assets/build_assets.sh.
+Скачано по списку docs/production/04-assets.md.
+
+ФАЙЛ | ИСТОЧНИК | АВТОР | ЛИЦЕНЗИЯ | ЧТО ИЗМЕНЕНО
+characters/soldier.glb, soldier_ally.png, soldier_enemy.png | Military man, https://poly.pizza/m/3AiqeNLKkP | madtrollstudio | CC-BY 3.0 | поза привязки исправлена, рост 1,8 м, перекрашен, анимации перенесены (см. ниже)
+  анимации солдата | Universal Animation Library, https://opengameart.org/content/universal-animation-library | Quaternius | CC0 | перенесены на скелет солдата, руки поставлены на автомат
+  анимации солдата | SWAT, https://poly.pizza/m/Btfn3G5Xv4 | Quaternius | CC0 | взяты только клипы
+characters/mother.glb | Woman Casual, https://poly.pizza/m/jpKRgGDxhk | Quaternius | CC0 | рост 1,65 м, цвета, часть клипов
+characters/leyla.glb | Animated Woman, https://poly.pizza/m/9kF7eTDbhO | Quaternius | CC0 | рост 1,68 м, цвета, часть клипов
+weapons/akm_fp.glb, weapons/akm_world.glb | Fps Rig AKM, https://poly.pizza/m/U6l6wjxFhC | J-Toastie | CC-BY 3.0 | масштаб, цвета; akm_world: только автомат
+props/m939.glb | M939 truck (исходник data/models/M939Truck.glb), poly.pizza | J-Toastie | CC-BY 3.0 | длина 7 м, цвета
+props/ammo_box.glb | https://polyhaven.com/a/ammo_box | Poly Haven | CC0 | текстура 512 px, осветлена
+props/old_military_crate.glb | https://polyhaven.com/a/old_military_crate | Poly Haven | CC0 | текстура 512 px
+props/Television_01.glb | https://polyhaven.com/a/Television_01 | Poly Haven | CC0 | текстура 512 px
+props/WoodenTable_01.glb | https://polyhaven.com/a/WoodenTable_01 | Poly Haven | CC0 | текстура 512 px
+props/sofa_03.glb | https://polyhaven.com/a/sofa_03 | Poly Haven | CC0 | текстура 512 px
+../textures/world/{sparse_grass,rocky_terrain_02,brown_mud_dry,rock_face_03,cracked_concrete_wall}.png | https://polyhaven.com/textures | Poly Haven | CC0 | 512 px
+../textures/world/sky_overcast.png | https://polyhaven.com/a/overcast_soil_puresky | Poly Haven | CC0 | HDR переведён в PNG 2048x1024

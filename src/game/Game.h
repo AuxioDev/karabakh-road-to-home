@@ -2,13 +2,17 @@
 #include "raylib.h"
 #include "rlgl.h"
 #include "core/GameConfig.h"
+#include "core/SaveSystem.h"
 #include "game/Player.h"
 #include "game/Level.h"
 #include "game/Weapon.h"
 #include "game/Enemy.h"
+#include "game/Combat.h"
+#include "game/CombatFx.h"
 #include "game/Hud.h"
 #include "game/Cutscene.h"
 #include "game/Particles.h"
+#include "game/ViewModel.h"
 #include <vector>
 #include <string>
 
@@ -18,6 +22,8 @@ public:
     ~Game();
 
     void Open();        // call each time the PLAYING state is entered
+    void OpenBattle();  // dev launch (--stage battle): straight into gameplay
+    void OpenScene(const std::string& sceneId, float time);   // dev launch: one cutscene
     void Update(float dt);
     void Draw();
 
@@ -43,7 +49,19 @@ public:
     bool NeedsStoryEpilogue()  const { return needsStoryEpilogue; }
     void ContinueAfterSignature();   // resumes into Act II's cutscenes
 
+    // Checkpoint save (see core/SaveSystem.h) — one autosaved slot at
+    // data/save.dat, written on every act-boundary transition
+    // (see SaveCheckpoint()). Menu shows CONTINUE only when HasSave() is
+    // true; the death screen calls ContinueFromSave() instead of Open() so
+    // dying mid-battle resumes at the last checkpoint rather than restarting
+    // the whole narrative chain from Act I.
+    static bool HasSave();
+    void        ContinueFromSave();   // falls back to Open() if no/bad save file
+    static void ClearSave();          // called once the epilogue finishes — full playthrough done
+
 private:
+    void SaveCheckpoint();   // no-op on transient hand-off stages (see .cpp)
+
     enum class NarrativeStage {
         KITCHEN, AWAIT_SIGNATURE, LIVINGROOM, BOULEVARD,   // Acts I-II
         TRUCK,                                              // Act III — convoy/ambush
@@ -52,7 +70,9 @@ private:
         DONE
     };
 
-    void HandleShooting();
+    void UpdateFootsteps();
+    void UpdateSoundState();   // ambience and the reload sound follow the game state
+    void HandleShooting(bool triggerHeld);
     void UpdateEnemies(float dt);
     void OnTrigger(const std::string& id);
     void SpawnEnemies();
@@ -60,6 +80,8 @@ private:
     void DrawDeathScreen();
     void DrawCutscene();
     void DrawDebugSceneMenu();
+    void CaptureCursor();   // DisableCursor(), except in unattended dev runs
+    void ReleaseCursor();
     void GoToMenu();    // cleanly exit play state back to the main menu
 
     // Called the instant a narrative-chain cutscene finishes (see Update()).
@@ -75,6 +97,14 @@ private:
     // props, rather than flat cards, per the "I want 3D cutscenes" ask.
     void DrawIndoorSet(const std::string& sceneId, Vector3 origin, float originYawDeg) const;
 
+    // Per-act colour grade for the cutscene RT composite (see gradeShader
+    // above) — tint multiplies colour (1,1,1 = neutral), contrast pivots
+    // around mid-grey (1.0 = neutral). One fixed mapping per sceneId; falls
+    // through to a neutral grade for anything not listed (e.g. togrul_death,
+    // whose battlefield lighting already comes from the terrain/particles).
+    struct SceneGrade { Vector3 tint; float contrast; };
+    static SceneGrade GetGradeForScene(const std::string& sceneId);
+
     int         W, H;
     GameConfig* config;
 
@@ -86,7 +116,9 @@ private:
     Player             player;
     Level              level;
     Weapon             weapon;
+    ViewModel          viewModel;
     std::vector<Enemy> enemies;
+    CombatFx           combatFx;
     Hud                hud;
     Cutscene           cutscene;
 
@@ -112,6 +144,20 @@ private:
     int    dofResLoc    = -1;
     int    dofIntensLoc = -1;
 
+    // Per-act colour grade (see GetGradeForScene) — a second instance of the
+    // same data/shaders/postprocess.fs the main menu uses (grain + vignette),
+    // now also carrying gradeTint/gradeContrast uniforms. Runs through the
+    // same cutsceneRT detour as the DOF/concussion effects above, filling in
+    // whenever neither of those is active for the current scene/time, so
+    // every cutscene gets *some* grade rather than only the two scripted
+    // effect windows.
+    Shader gradeShader     = {};
+    bool   gradeShaderOk   = false;
+    int    gradeTimeLoc    = -1;
+    int    gradeGrainLoc   = -1;
+    int    gradeTintLoc    = -1;
+    int    gradeContrastLoc = -1;
+
     // Atmospheric particles the script calls for that nothing else in the
     // project provides — steam off the tea glass (Act I) and rain over the
     // boulevard (Act II). (Re)seeded whenever the matching cutscene scene is
@@ -129,41 +175,17 @@ private:
     bool debugMenuOpen     = false;
     bool debugCutsceneMode = false;
 
-    // Shared soldier model rendered for all enemies.
-    // Replace Soldier.fbx with Soldier.glb (GLTF) for Raylib to load it.
-    Model soldierModel;
-    bool  soldierLoaded = false;
-
-    // Act III's real M939 cargo truck (data/models/M939Truck.glb — J-Toastie,
-    // poly.pizza, CC-BY 3.0, see CreditsScreen) — drawn as an exterior
-    // establishing shot before act3_truck's existing interior box-bed set
-    // (see DrawCutscene's establishing-shot window on that scene).
-    Model m939Truck      = {};
-    bool  m939TruckLoaded = false;
-
-    // GPU-skinned walk animation for enemies (avoids the CPU-skinning memory
-    // corruption seen with these ripped GLBs). One shared model → one shared
-    // pose, advanced each frame so patrolling enemies visibly walk.
-    Shader          soldierSkin      = {};
-    bool            soldierSkinOk    = false;
-    ModelAnimation* soldierAnims     = nullptr;
-    int             soldierAnimCount = 0;
-    int             soldierWalkClip  = -1;
-    float           soldierAnimTimer = 0.f;
-    int             soldierAnimFrame = 0;
-
-    // Real UniSexGuy diffuse textures (same offline BC7-DDS-to-PNG conversion
-    // as the AK's — see Weapon.cpp — sourced from the Hell2025 rip this rig
-    // came from). One texture per body-part material group; see LoadAssets-
-    // style wiring in the constructor for the material-index -> slot mapping.
-    Texture2D soldierTextures[5]      = {};
-    bool      soldierTexturesLoaded   = false;
-
+    float       devTime = 0.f;   // seconds of gameplay, for the timed dev flags
     bool        returnToMenu = false;
     bool        paused       = false;
     bool        dead         = false;
     float       fadeAlpha    = 0.f;
     float       hitFlash     = 0.f;
+    float       hurtSoundCooldown = 0.f;
+    float       stepDistance = 0.f;
+    Vector3     lastFoot     = {};
+    bool        triggerWasHeld    = false;
+    bool        reloadSoundPaused = false;
     float       deadFade     = 0.f;
     std::string objective;
 

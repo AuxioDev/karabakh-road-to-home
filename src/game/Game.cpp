@@ -1,4 +1,8 @@
 #include "game/Game.h"
+#include "core/DevArgs.h"
+#include "game/CharacterModel.h"
+#include "game/Props.h"
+#include "game/WorldArt.h"
 #include "core/Audio.h"
 #include "raymath.h"
 #include <cmath>
@@ -16,6 +20,7 @@ static int* BuildAzCodepoints(int& count) {
         0x0130, 0x0131,  // İ ı
         0x015E, 0x015F,  // Ş ş
         0x018F, 0x0259,  // Ə ə
+        0x2014,          // em dash
     };
     for (int c : az) cps[count++] = c;
     return cps;
@@ -78,144 +83,133 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
             dofIntensLoc = GetShaderLocation(dofShader, "intensity");
         }
     }
+    if (FileExists("data/shaders/postprocess.fs")) {
+        gradeShader   = LoadShader(nullptr, "data/shaders/postprocess.fs");
+        gradeShaderOk = IsShaderValid(gradeShader);
+        if (gradeShaderOk) {
+            gradeTimeLoc     = GetShaderLocation(gradeShader, "time");
+            gradeGrainLoc    = GetShaderLocation(gradeShader, "grainIntensity");
+            gradeTintLoc     = GetShaderLocation(gradeShader, "gradeTint");
+            gradeContrastLoc = GetShaderLocation(gradeShader, "gradeContrast");
+        }
+    }
+
     cutsceneRT   = LoadRenderTexture(W, H);
     cutsceneRTOk = (cutsceneRT.id != 0);
 
-    if (FileExists("data/models/Soldier.glb")) {
-        soldierModel  = LoadModel("data/models/Soldier.glb");
-        soldierLoaded = (soldierModel.meshCount > 0);
-    }
-
-    if (FileExists("data/models/M939Truck.glb")) {
-        m939Truck      = LoadModel("data/models/M939Truck.glb");
-        m939TruckLoaded = (m939Truck.meshCount > 0);
-    }
-
-    if (soldierLoaded) {
-        // GPU skinning so enemies can walk without the CPU-skinning memory
-        // corruption these ripped GLBs cause. Bind the skinning shader to every
-        // material and force a default white texture (the GLB's textures are
-        // missing); per-enemy tint is supplied via DrawModelEx.
-        soldierSkin   = LoadShader("data/shaders/skinning.vs", "data/shaders/skinning.fs");
-        soldierSkinOk = IsShaderValid(soldierSkin);
-        if (soldierSkinOk) {
-            soldierSkin.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(soldierSkin, "boneMatrices");
-            for (int i = 0; i < soldierModel.materialCount; i++)
-                soldierModel.materials[i].shader = soldierSkin;
-
-            // Real diffuse textures, extracted from the Hell2025 source project this
-            // rig was ripped from (res/textures/compressed/UniSexGuy*.dds, BC7 —
-            // decoded to PNG offline with Pillow, same idea as the AK's texconv pass
-            // in Weapon.cpp, just a different decoder since these use DX10 BC7 too).
-            static const char* kSoldierTexPaths[5] = {
-                "data/models/textures/Soldier_Body_ALB.png",
-                "data/models/textures/Soldier_Head_ALB.png",
-                "data/models/textures/Soldier_Jeans_ALB.png",
-                "data/models/textures/Soldier_Eyes_ALB.png",
-                "data/models/textures/Soldier_Lashes_ALB.png",
-            };
-            soldierTexturesLoaded = true;
-            for (int i = 0; i < 5; i++) {
-                if (!FileExists(kSoldierTexPaths[i])) { soldierTexturesLoaded = false; continue; }
-                soldierTextures[i] = LoadTexture(kSoldierTexPaths[i]);
-                if (!IsTextureValid(soldierTextures[i])) soldierTexturesLoaded = false;
-            }
-            if (!soldierTexturesLoaded)
-                TraceLog(LOG_WARNING, "SOLDIER: textures missing/invalid, falling back to flat colors");
-
-            // Runtime material index -> soldierTextures[] slot; -1 = flat-color
-            // fallback. NOTE: these indices are the glTF file's own material
-            // order (0 default/Glock, 1 DefaultMaterial, 2 Skin_Body, ... 12
-            // Lower_Teeth — confirmed by parsing Soldier.glb's JSON chunk)
-            // shifted by +1, because raylib's glTF loader prepends its own
-            // synthetic default material at index 0 (confirmed empirically:
-            // soldier_debug.txt dump showed materialCount=14 not 13, and the
-            // Glock mesh — file material 0 — landing on runtime material 1).
-            // Materials 1/2 are the bundled weapon submeshes (Glock body +
-            // its internals/Knife/Shotgun sharing this rig's skeleton) —
-            // Enemy::DrawWithModel skips those meshes outright, so their
-            // mapping here is moot, but kept -1 for safety if that changes.
-            static const int kMatToTexNum[14] = {
-                -1,       // 0 raylib's own synthetic default (unused by any mesh)
-                -1, -1,   // 1 default (Glock), 2 DefaultMaterial (other weapon parts)
-                 0,       // 3 Skin_Body
-                 1,       // 4 Skin_Head
-                 4,       // 5 Eyelash
-                -1,       // 6 Fingernail
-                -1,       // 7 Toenail
-                 3,       // 8 Eye
-                 3,       // 9 Cornea (reuse eye texture)
-                -1,       // 10 Tongue
-                 2,       // 11 Biker_Jeans
-                -1,       // 12 Upper_Teeth
-                -1,       // 13 Lower_Teeth
-            };
-            static const Color kMatFallback[14] = {
-                WHITE,                                           // 0 unused
-                { 60, 62, 58, 255 }, { 60, 62, 58, 255 },        // weapon parts (filtered out anyway)
-                WHITE, WHITE,                                    // body / head (textured)
-                WHITE,                                           // eyelash (textured)
-                { 200, 170, 140, 255 }, { 200, 170, 140, 255 },  // finger/toe nails
-                WHITE, WHITE,                                    // eye / cornea (textured)
-                { 170, 70, 70, 255 },                            // tongue
-                WHITE,                                           // jeans (textured)
-                { 235, 230, 210, 255 }, { 235, 230, 210, 255 },  // upper/lower teeth
-            };
-            for (int i = 0; i < soldierModel.materialCount && i < 14; i++) {
-                int texNum = soldierTexturesLoaded ? kMatToTexNum[i] : -1;
-                if (texNum >= 0) {
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = soldierTextures[texNum];
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color   = WHITE;
-                } else {
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = kMatFallback[i];
-                }
-            }
-        }
-
-        // Soldier.glb's own embedded "Scene" clip is static — every bone
-        // (root through fingertips) holds an identical transform on every
-        // frame, so playing it just holds the T-pose/bind pose forever (this
-        // is why enemies/cutscene actors never visibly animated). Real
-        // per-frame motion instead comes from data/models/Soldier_Walk.glb:
-        // Hell2025's res/animations/UnisexGuy_AKS74U_Walk.fbx (a genuine,
-        // separately-authored walk cycle for this same rig) has its keyframes
-        // intact but — being an animation-only export with no mesh — assimp's
-        // glTF exporter never wrote a "skins" array for it, which raylib's
-        // loader requires to resolve animation bones (LoadModelAnimations
-        // silently returns 0 clips without one). Fixed by grafting that FBX's
-        // aiAnimation onto Soldier.fbx's own mesh+skin before re-exporting
-        // (see scratchpad fbxmerge.cpp — not part of the build, offline tool
-        // only), which gives assimp a skinned mesh to hang the skin on.
-        // Falls back to the (static) embedded clip if the file is missing.
-        const char* animPath = FileExists("data/models/Soldier_Walk.glb")
-                              ? "data/models/Soldier_Walk.glb"
-                              : "data/models/Soldier.glb";
-        soldierAnims = LoadModelAnimations(animPath, &soldierAnimCount);
-        for (int i = 0; i < soldierAnimCount; i++) {
-            if (IsModelAnimationValid(soldierModel, soldierAnims[i])) {
-                soldierWalkClip = i;   // first valid clip = walk cycle
-                break;
-            }
-        }
-    }
-
-    weapon.LoadAssets();
+    WorldArt::Load();
+    Characters::Load();
+    viewModel.Load();
     level.LoadTestLevel();
 }
 
 Game::~Game() {
     if (fontLoaded)   UnloadFont(warFont);
     if (azFontLoaded) UnloadFont(azFont);
-    if (soldierAnims)  UnloadModelAnimations(soldierAnims, soldierAnimCount);
-    if (soldierSkinOk) UnloadShader(soldierSkin);
-    if (soldierTexturesLoaded) for (Texture2D& t : soldierTextures) UnloadTexture(t);
-    if (soldierLoaded)   UnloadModel(soldierModel);
-    if (m939TruckLoaded) UnloadModel(m939Truck);
     if (concussionShaderOk) UnloadShader(concussionShader);
     if (dofShaderOk)        UnloadShader(dofShader);
+    if (gradeShaderOk)      UnloadShader(gradeShader);
     if (cutsceneRTOk)       UnloadRenderTexture(cutsceneRT);
-    weapon.UnloadAssets();
+    viewModel.Unload();
+    Characters::Unload();
+    WorldArt::Unload();
+}
+
+namespace {
+    const std::string kSavePath = "data/save.dat";
+}
+
+bool Game::HasSave()  { return SaveSystem::Exists(kSavePath); }
+void Game::ClearSave() { SaveSystem::Delete(kSavePath); }
+
+void Game::SaveCheckpoint() {
+    // AWAIT_SIGNATURE/AWAIT_EPILOGUE are one-frame hand-offs to Story, DONE
+    // is the epilogue's end, and KITCHEN is where a fresh game already
+    // starts — none of these are useful (or, for the AWAIT_* pair, even
+    // resumable — ContinueFromSave doesn't know how to re-enter Story)
+    // resume points, so skip the write.
+    if (narrativeStage == NarrativeStage::KITCHEN ||
+        narrativeStage == NarrativeStage::AWAIT_SIGNATURE ||
+        narrativeStage == NarrativeStage::AWAIT_EPILOGUE ||
+        narrativeStage == NarrativeStage::DONE)
+        return;
+
+    SaveSystem::SaveData sd;
+    sd.stage = (int)narrativeStage;
+    SaveSystem::Save(kSavePath, sd);
+}
+
+void Game::ContinueFromSave() {
+    SaveSystem::SaveData sd;
+    if (!SaveSystem::Load(kSavePath, sd)) { Open(); return; }
+
+    // Same reset block as Open(), minus the narrativeStage/cutscene lines
+    // (chosen below by the loaded checkpoint instead of always KITCHEN).
+    returnToMenu = false;
+    paused       = false;
+    dead         = false;
+    fadeAlpha    = 0.f;
+    hitFlash     = 0.f;
+    deadFade     = 0.f;
+    objective    = "ELIMINATE ALL HOSTILES";
+    victory      = false;
+    victoryTimer = -1.f;
+    togrulCutsceneFired = false;
+    needsStorySignature = false;
+    needsStoryEpilogue  = false;
+
+    level.LoadTestLevel();
+    player.Init(level.playerSpawn.position, level.playerSpawn.yawDeg, level.Extent());
+    weapon.Init();
+    weapon.StartDraw();
+    SpawnEnemies();
+
+    Vector3 origin = level.playerSpawn.position;
+    float   yaw    = level.playerSpawn.yawDeg;
+
+    NarrativeStage stage = (NarrativeStage)sd.stage;
+    switch (stage) {
+        case NarrativeStage::LIVINGROOM:
+            narrativeStage = stage;
+            cutscene.Load("act2_livingroom", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::BOULEVARD:
+            narrativeStage = stage;
+            cutscene.Load("act2_boulevard", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::TRUCK:
+            narrativeStage = stage;
+            cutscene.Load("act3_truck", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::BATTLE:
+            // Real gameplay, no cutscene to (re)start — Toğrul's scripted
+            // death is allowed to fire again (togrulCutsceneFired reset
+            // above), same as a fresh arrival at this stage.
+            narrativeStage = stage;
+            break;
+        case NarrativeStage::HOSPITAL:
+            narrativeStage = stage;
+            cutscene.Load("act4_hospital", origin, yaw);
+            cutscene.Start();
+            break;
+        case NarrativeStage::REUNION:
+            narrativeStage = stage;
+            cutscene.Load("act5_reunion", origin, yaw);
+            cutscene.Start();
+            break;
+        default:
+            // Corrupt/unexpected value on disk — behave like a fresh game
+            // rather than getting stuck.
+            narrativeStage = NarrativeStage::KITCHEN;
+            cutscene.Load("act1_kitchen", origin, yaw);
+            cutscene.Start();
+            break;
+    }
+
+    CaptureCursor();
 }
 
 void Game::Open() {
@@ -249,7 +243,39 @@ void Game::Open() {
     cutscene.Load("act1_kitchen", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
 
-    DisableCursor();
+    CaptureCursor();
+}
+
+void Game::OpenBattle() {
+    Open();
+    cutscene.Skip();
+    while (cutscene.IsActive()) cutscene.Update(0.1f);   // Skip() only starts the fade-out
+    narrativeStage = NarrativeStage::BATTLE;
+
+    const DevArgs::Args& dev = DevArgs::Get();
+    if (dev.hasView) {
+        player.Init({ dev.viewX, level.HeightAt(dev.viewX, dev.viewZ), dev.viewZ },
+                    dev.viewYaw, level.Extent());
+        player.pitch = dev.viewPitch;
+    }
+}
+
+void Game::OpenScene(const std::string& sceneId, float time) {
+    Open();
+    cutscene.Load(sceneId, level.playerSpawn.position, level.playerSpawn.yawDeg);
+    cutscene.Start();
+    if (!cutscene.IsActive()) TraceLog(LOG_WARNING, "DEV: unknown scene %s", sceneId.c_str());
+    while (cutscene.IsActive() && cutscene.Time() < time) cutscene.Update(1.f / 60.f);
+    debugCutsceneMode = true;
+}
+
+void Game::CaptureCursor() {
+    if (!DevArgs::Get().Unattended()) DisableCursor();
+}
+
+void Game::ReleaseCursor() {
+    // EnableCursor() also recentres the OS pointer, so skip it if it was never captured.
+    if (!DevArgs::Get().Unattended()) EnableCursor();
 }
 
 void Game::AdvanceNarrative() {
@@ -287,6 +313,8 @@ void Game::AdvanceNarrative() {
         default:
             break;   // BATTLE (Toğrul's death ends here too), AWAIT_*, DONE
     }
+
+    SaveCheckpoint();
 }
 
 void Game::ContinueAfterSignature() {
@@ -294,17 +322,20 @@ void Game::ContinueAfterSignature() {
     narrativeStage       = NarrativeStage::LIVINGROOM;
     cutscene.Load("act2_livingroom", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
-    DisableCursor();   // back to cutscenes/gameplay — undoes Story's EnableCursor()
+    CaptureCursor();   // back to cutscenes/gameplay — undoes Story's EnableCursor()
+    SaveCheckpoint();
 }
 
 void Game::OpenOutroNarrative() {
     narrativeStage = NarrativeStage::HOSPITAL;
     cutscene.Load("act4_hospital", level.playerSpawn.position, level.playerSpawn.yawDeg);
     cutscene.Start();
+    SaveCheckpoint();
 }
 
 void Game::SpawnEnemies() {
     enemies.clear();
+    combatFx.Reset();
     for (const auto& sp : level.enemySpawns) {
         float yr   = DEG2RAD * sp.yawDeg;
         float wx   = sp.position.x + sinf(yr) * 8.f;
@@ -316,6 +347,7 @@ void Game::SpawnEnemies() {
         Vector3 wp2 = { wx, level.HeightAt(wx, wz), wz };
         Enemy e;
         e.Init(sp.position, sp.yawDeg, { sp.position, wp2 });
+        e.sightRange = sp.sightRange;
         enemies.push_back(e);
     }
 }
@@ -325,62 +357,95 @@ void Game::OnTrigger(const std::string& id) {
         objective = "PUSH FORWARD";
 }
 
-void Game::HandleShooting() {
-    bool wantFire   = IsMouseButtonDown(MOUSE_LEFT_BUTTON);
-    bool wantReload = IsKeyPressed(config->keyReload);
+void Game::HandleShooting(bool triggerHeld) {
+    if ((IsKeyPressed(config->keyReload) || weapon.ammo == 0) && weapon.StartReload())
+        Audio::PlaySfx("reload");
 
-    if (wantReload) weapon.StartReload();
-    if (weapon.ammo == 0 && !weapon.IsReloading()) weapon.StartReload();
+    bool pressed   = triggerHeld && !triggerWasHeld;
+    triggerWasHeld = triggerHeld;
+    if (pressed && weapon.ammo == 0 && !weapon.IsReloading()) Audio::PlaySfx("dry_fire");
 
-    if (wantFire && weapon.TryFire()) {
-        // One-time camera kick per shot. This used to be applied every frame
-        // in Game::Update as `player.pitch += weapon.recoilPitch * dt * 60.f`
-        // while recoilPitch (itself exponentially decaying) stayed above 0.1 —
-        // that re-integrates the whole decay curve into pitch each shot, which
-        // works out to recoilPitch * 60/12 = 5x the intended kick (~14 deg for
-        // a nominal 2.8 deg recoilPitch) with no way back down, so full-auto
-        // fire rocketed the camera to the pitch clamp almost instantly. A
-        // single nudge here is the actual "kick up a bit per shot" effect.
-        player.pitch = Clamp(player.pitch + weapon.recoilPitch, -89.f, 89.f);
+    while (triggerHeld && weapon.TryFire()) {
+        // The bullet goes where the gun points now; the kick moves the next one.
+        float   spread = weapon.SpreadDeg(player.adsAmount, player.sprinting);
+        Ray     ray    = { player.camera.position, Combat::SpreadDir(player.GetForward(), spread) };
+        player.AddRecoil();
 
-        Ray ray = { player.camera.position, player.GetForward() };
-
-        float closestDist = weapon.range;
-        int   hitIdx      = -1;
-        for (int i = 0; i < (int)enemies.size(); i++) {
-            if (!enemies[i].IsAlive()) continue;
-            auto hit = GetRayCollisionBox(ray, enemies[i].GetBounds());
-            if (hit.hit && hit.distance < closestDist) {
-                closestDist = hit.distance;
-                hitIdx      = i;
-            }
+        Combat::BulletHit hit = Combat::FirePlayerBullet(ray, weapon.range, weapon.damage, level, enemies);
+        Audio::PlaySfx("player_shot", 3);
+        if (hit.hit) {
+            combatFx.Impact(hit.point, hit.normal);
+            Audio::PlaySfxAt("impact_dirt", 3, hit.point, 6.f);
         }
-        if (hitIdx >= 0) {
-            bool wasAlive = enemies[hitIdx].IsAlive();
-            enemies[hitIdx].TakeDamage(weapon.damage);
-            if (wasAlive && !enemies[hitIdx].IsAlive())
-                Audio::PlaySfx("data/audio/sfx/enemy_death.wav");
-        }
+        if (hit.killed) Audio::PlaySfxAt("body_fall", 1, enemies[hit.enemy].position, 8.f);
+    }
+}
+
+void Game::UpdateFootsteps() {
+    Vector3 d = Vector3Subtract(player.foot, lastFoot);
+    lastFoot  = player.foot;
+    if (!player.grounded) return;
+    float moved = sqrtf(d.x * d.x + d.z * d.z);
+    if (moved > 1.f) return;   // respawn, not a step
+    stepDistance += moved;
+    float stride = player.sprinting ? 2.1f : (player.crouching ? 1.2f : 1.6f);
+    if (stepDistance >= stride) {
+        stepDistance = 0.f;
+        Audio::PlaySfx("step_dirt", 4, player.crouching ? 0.5f : 1.f);
+    }
+}
+
+void Game::UpdateSoundState() {
+    if (narrativeStage == NarrativeStage::BATTLE) Audio::PlayAmbience("wind_loop");
+    else                                          Audio::StopAmbience();
+
+    // The reload itself freezes while paused or in a cutscene; death or a
+    // restart (weapon.Init) drops it.
+    if (!weapon.IsReloading() || dead) {
+        if (Audio::PlayingVoices("reload") > 0 && (dead || weapon.action == WeaponAction::DRAWING))
+            Audio::StopSfx("reload");
+        reloadSoundPaused = false;
+        return;
+    }
+    bool frozen = paused || debugMenuOpen || cutscene.IsActive();
+    if (frozen != reloadSoundPaused) {
+        Audio::PauseSfx("reload", frozen);
+        reloadSoundPaused = frozen;
     }
 }
 
 void Game::UpdateEnemies(float dt) {
-    // Use approximate chest position so LOS to player feels fair
-    Vector3 playerPos = {
-        player.camera.position.x,
-        player.camera.position.y - 0.4f,
-        player.camera.position.z
-    };
+    EnemyTarget target;
+    target.eye     = player.camera.position;
+    target.chest   = { target.eye.x, target.eye.y - 0.4f, target.eye.z };
+    target.evasive = player.crouching || player.sprinting;
 
-    for (auto& e : enemies) {
-        e.Update(dt, playerPos, level.Colliders());
-        // Keep the enemy planted on the terrain surface.
-        e.position.y = level.HeightAt(e.position.x, e.position.z);
-
-        if (e.IsAlive() && e.firedThisFrame) {
-            e.firedThisFrame = false;
-            player.TakeDamage(e.attackDamage);
-            hitFlash = 0.3f;
+    std::vector<Combat::EnemyShot> shots;
+    float damage = Combat::UpdateEnemies(dt, target, level, enemies, shots);
+    for (auto& e : enemies) Characters::UpdateEnemy(e, dt);
+    for (const auto& s : shots) {
+        combatFx.EnemyShot(s.from, s.to);
+        Audio::PlaySfxAt("enemy_shot", 3, s.from, 12.f, 0.6f);
+        if (s.hitWorld) {
+            combatFx.Impact(s.to, s.normal);
+            Audio::PlaySfxAt("impact_dirt", 3, s.to, 6.f);
+        }
+        if (!s.hitPlayer) {
+            // A near miss whizzes past on the side it passed.
+            Vector3 d = Vector3Subtract(s.to, s.from);
+            float   t = Vector3DotProduct(Vector3Subtract(target.eye, s.from), d)
+                      / fmaxf(Vector3LengthSqr(d), 0.001f);
+            Vector3 nearest = Vector3Add(s.from, Vector3Scale(d, t));
+            if (t > 0.f && t < 1.f && Vector3Distance(nearest, target.eye) < 3.f)
+                Audio::PlaySfxAt("bullet_whiz", 3, nearest, 3.f);
+        }
+    }
+    if (damage > 0.f) {
+        player.TakeDamage(damage);
+        hitFlash = 0.3f;
+        if (hurtSoundCooldown <= 0.f) {
+            Audio::PlaySfx("player_hurt", 2);
+            hurtSoundCooldown = 0.4f;
         }
     }
 
@@ -412,13 +477,15 @@ void Game::GoToMenu() {
     paused       = false;
     dead         = false;
     returnToMenu = true;
-    EnableCursor();
+    Audio::StopSfx("reload");
+    Audio::StopAmbience();
+    ReleaseCursor();
 }
 
 void Game::Update(float dt) {
-    Audio::UpdateMusic();   // must be pumped every frame regardless of state
+    UpdateSoundState();
 
-    if (IsKeyPressed(KEY_F1)) debugMenuOpen = !debugMenuOpen;
+    if (DevArgs::DebugTools() && IsKeyPressed(KEY_F1)) debugMenuOpen = !debugMenuOpen;
     if (debugMenuOpen) {
         static const char* kSceneIds[7] = {
             "act1_kitchen", "act2_livingroom", "act2_boulevard", "act3_truck",
@@ -440,20 +507,6 @@ void Game::Update(float dt) {
     }
 
     fadeAlpha = Clamp(fadeAlpha + dt * 3.f, 0.f, 1.f);
-
-    // Advance the shared soldier pose (walk cycle) unconditionally — both
-    // patrolling enemies and any cutscene actor below draw with this same
-    // shared-bone Soldier.glb instance, so it must stay posed even while
-    // gameplay itself is frozen for a cutscene.
-    if (soldierSkinOk && soldierWalkClip >= 0) {
-        soldierAnimTimer += dt;
-        if (soldierAnimTimer >= 1.f / 30.f) {
-            soldierAnimTimer -= 1.f / 30.f;
-            ModelAnimation& a = soldierAnims[soldierWalkClip];
-            soldierAnimFrame  = (soldierAnimFrame + 1) % a.frameCount;
-            UpdateModelAnimationBones(soldierModel, a, soldierAnimFrame);
-        }
-    }
 
     if (cutscene.IsActive()) {
         cutscene.Update(dt);
@@ -501,7 +554,14 @@ void Game::Update(float dt) {
 
     if (dead) {
         deadFade = Clamp(deadFade + dt * 1.2f, 0.f, 1.f);
-        if (IsKeyPressed(KEY_ENTER)) Open();
+        // Resume at the last checkpoint (see SaveCheckpoint/ContinueFromSave)
+        // instead of always restarting the entire narrative chain from Act I
+        // — dying during Act III's battle used to send the player all the
+        // way back to the kitchen.
+        if (IsKeyPressed(KEY_ENTER)) {
+            if (DevArgs::Get().stage == "battle") OpenBattle();
+            else                                  ContinueFromSave();
+        }
         if (IsKeyPressed(KEY_M))     GoToMenu();
         return;
     }
@@ -510,8 +570,8 @@ void Game::Update(float dt) {
 
     if (IsKeyPressed(config->keyPause)) {
         paused = !paused;
-        if (paused) EnableCursor();
-        else        DisableCursor();
+        if (paused) ReleaseCursor();
+        else        CaptureCursor();
     }
 
     if (paused) {
@@ -520,17 +580,36 @@ void Game::Update(float dt) {
         return;
     }
 
-    player.Update(dt, *config, level.Colliders(),
+    // Unattended screenshot runs ignore whatever the mouse is doing.
+    PlayerInput in;
+    const DevArgs::Args& dev = DevArgs::Get();
+    if (!dev.Unattended()) in = PlayerInput::Read(*config);
+    in.ads = in.ads || dev.ads;
+
+    auto due = [&](float at) { return at >= 0.f && devTime < at && devTime + dt >= at; };
+    if (due(dev.reloadAt)) { weapon.ammo = fminf(weapon.ammo, 10); weapon.StartReload(); }
+    if (due(dev.killAt)) {
+        Enemy* nearest = nullptr;
+        for (auto& e : enemies)
+            if (e.IsAlive() && (!nearest || Vector3Distance(e.position, player.foot) < Vector3Distance(nearest->position, player.foot)))
+                nearest = &e;
+        if (nearest) nearest->TakeDamage(1000.f);
+    }
+    devTime += dt;
+
+    player.Update(dt, *config, in, level.Colliders(),
                   [this](float x, float z) { return level.HeightAt(x, z); });
 
-    // Determine whether player is moving (for weapon walk animation)
-    bool playerMoving = IsKeyDown(config->keyForward) || IsKeyDown(config->keyBackward)
-                     || IsKeyDown(config->keyLeft)    || IsKeyDown(config->keyRight);
-    weapon.Update(dt, playerMoving, GetMouseDelta());
+    bool triggerHeld = DevArgs::Get().Unattended() ? DevArgs::Get().autofire
+                     : IsMouseButtonDown(MOUSE_LEFT_BUTTON) || DevArgs::Get().autofire;
+    weapon.Update(dt, triggerHeld, in.Moving(), in.look);
 
-    // Recoil's one-time camera kick lives in HandleShooting(), applied exactly
-    // once per shot when TryFire() succeeds — see the comment there.
-    HandleShooting();
+    hurtSoundCooldown = fmaxf(0.f, hurtSoundCooldown - dt);
+    Audio::SetListener(player.camera.position, player.GetRight());
+    UpdateFootsteps();
+
+    combatFx.Update(dt);
+    HandleShooting(triggerHeld);
     UpdateEnemies(dt);
 
     level.CheckTriggers(player.camera.position,
@@ -538,17 +617,21 @@ void Game::Update(float dt) {
 
     if (!player.IsAlive()) {
         dead = true;
-        EnableCursor();
+        ReleaseCursor();
     }
 }
 
 void Game::Draw() {
     BeginDrawing();
-    ClearBackground({ 44, 50, 60, 255 });   // overcast sky
+    ClearBackground({ 44, 50, 60, 255 });
+    // Behind a missing sky texture: a vertical gradient instead of one flat fill reads as an
+    // overcast sky with real depth (darker zenith, hazy pale horizon) rather
+    // than a solid-colour backdrop — costs one fullscreen quad.
+    DrawRectangleGradientV(0, 0, W, H, { 40, 46, 58, 255 }, { 152, 150, 138, 255 });
 
     if (debugMenuOpen) {
         DrawDebugSceneMenu();
-        EndDrawing();
+        DevArgs::EndFrame();
         return;
     }
 
@@ -557,13 +640,13 @@ void Game::Draw() {
     if (narrativeStage == NarrativeStage::AWAIT_SIGNATURE ||
         narrativeStage == NarrativeStage::AWAIT_EPILOGUE) {
         ClearBackground(BLACK);
-        EndDrawing();
+        DevArgs::EndFrame();
         return;
     }
 
     if (cutscene.IsActive()) {
         DrawCutscene();
-        EndDrawing();
+        DevArgs::EndFrame();
         return;
     }
 
@@ -573,33 +656,25 @@ void Game::Draw() {
     worldCam.fovy      = Lerp(75.f, 55.f, player.adsAmount);
 
     BeginMode3D(worldCam);
+        WorldArt::SetLight({ 1.f, 1.f, 1.f });
+        WorldArt::DrawSky(worldCam);
         level.Draw();
         for (const auto& e : enemies) {
-            if (soldierLoaded) e.DrawWithModel(soldierModel);
-            else               e.Draw();
+            float r = e.IsAlive() ? 0.55f : 0.9f;
+            WorldArt::DrawShadow(e.position, r, r, [this](float x, float z) { return level.HeightAt(x, z); });
+            Characters::DrawEnemy(e);
         }
+        combatFx.Draw(worldCam);
     EndMode3D();
 
-    // ── Viewmodel pass (depth-test disabled so weapon is always on top) ──────
-    // Self-occlusion between the weapon's own overlapping meshes (receiver/mag/
-    // stock etc.) is handled by draw ORDER instead (Weapon::DrawViewModel sorts
-    // its meshes back-to-front each frame) rather than the depth buffer — a
-    // real depth-only clear isn't reachable from here without pulling in raw
-    // GL headers, which clash with raylib.h's own symbol names (Rectangle,
-    // CloseWindow, ShowCursor, ...) on Windows.
+    // ── Viewmodel pass ───────────────────────────────────────────────────────
     rlDrawRenderBatchActive();   // flush world geometry before changing GL state
 
     Camera3D vmCam = player.camera;
-    vmCam.fovy     = 70.f;      // fixed viewmodel FOV, independent of ADS zoom
+    vmCam.fovy     = ViewModel::Fov(player.adsAmount);
     BeginMode3D(vmCam);
-        // BeginMode3D re-enables depth testing internally, so disable it *here*
-        // (after the Begin) to keep the weapon from being occluded by the world.
-        rlDisableDepthTest();
-        // The view-model orientation basis is left-handed (mirror), which would
-        // otherwise cull every front face — disable backface culling for it.
         rlDisableBackfaceCulling();
-        weapon.DrawViewModel(player.camera.position, player.yaw, player.pitch,
-                             player.adsAmount, player.bobOffset);
+        viewModel.Draw(weapon, player.camera, player.adsAmount, player.bobOffset);
         rlDrawRenderBatchActive();
         rlEnableBackfaceCulling();
     EndMode3D();
@@ -634,7 +709,7 @@ void Game::Draw() {
     if (paused) DrawPauseOverlay();
     if (dead)   DrawDeathScreen();
 
-    EndDrawing();
+    DevArgs::EndFrame();
 }
 
 void Game::DrawDeathScreen() {
@@ -733,53 +808,78 @@ void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float origi
     auto box = [&](float fFwd, float fRight, float y, float w, float h, float l, Color c) {
         DrawCube(at(fFwd, fRight, y), w, h, l, c);
     };
+    using WorldArt::Prop;
+    // Back wall at fBack, side walls at +-half.
+    auto room = [&](float fBack, float half, float h, Color c, bool cracked) {
+        auto wall = [&](float fFwd, float fRight, float y, float w, float ht, float l, Color col) {
+            if (cracked) WorldArt::DrawBox(at(fFwd, fRight, y), { w, ht, l }, WorldArt::Tex::PLASTER, 2.4f, col);
+            else         box(fFwd, fRight, y, w, ht, l, col);
+        };
+        wall(fBack, 0.f, h * 0.5f, half * 2.f, h, 0.2f, c);
+        for (float side : { -half, half }) wall(fBack - 4.f, side, h * 0.5f, 0.2f, h, 8.f, c);
+    };
+    const float toCamera = originYawDeg + 180.f;
 
     if (sceneId == "act1_kitchen") {
-        Color wall = { 58, 46, 36, 255 }, floor = { 40, 32, 26, 255 }, wood = { 70, 48, 30, 255 };
+        Color floor = { 96, 74, 56, 255 }, wood = { 112, 78, 50, 255 };
         box(1.2f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);                       // floor
-        box(3.6f, 0.f, 1.5f,   7.f, 3.f,  0.2f, wall);                       // back wall
-        box(3.55f, 1.6f, 1.6f, 0.1f, 1.4f, 1.6f, { 210, 175, 120, 220 });    // window (warm dawn glow)
-        box(1.0f, 0.f, 0.38f,  1.4f, 0.76f, 0.9f, wood);                     // table
-        box(1.0f, 0.f, 0.82f,  0.18f, 0.10f, 0.18f, { 210, 210, 205, 255 }); // tea glass
+        room(3.6f, 3.5f, 3.f, { 196, 180, 148, 255 }, false);
+        box(3.49f, 1.6f, 1.6f, 1.7f, 1.5f, 0.04f, { 92, 66, 44, 255 });      // window frame
+        box(3.47f, 1.6f, 1.6f, 1.5f, 1.3f, 0.04f, { 255, 214, 150, 255 });   // dawn behind it
+        box(3.1f, -0.6f, 0.35f, 1.0f, 0.7f, 0.6f, wood);                     // TV stand
+        WorldArt::DrawProp(Prop::TV, at(3.1f, -0.6f, 0.7f), toCamera);
+        Props::DrawTable(at(1.0f, 0.f, 0.f), 1.4f, 0.9f, 0.72f, 0.04f, wood);
+        Props::DrawArmuduGlass(at(1.0f, 0.f, 0.76f), 1.6f);                 // the Act I DOF focus object
+        Props::DrawChair(at(0.30f, 0.f, 0.f),  90.f, wood);
+        Props::DrawChair(at(1.70f, 0.f, 0.f), -90.f, wood);
     } else if (sceneId == "act2_livingroom") {
-        Color wall = { 44, 34, 26, 255 }, floor = { 30, 24, 20, 255 }, wood = { 66, 44, 28, 255 };
+        Color floor = { 84, 64, 50, 255 };
         box(1.5f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);
-        box(4.0f, 0.f, 1.5f,   7.f, 3.f,  0.2f, wall);
-        box(1.8f, -0.8f, 0.38f, 1.6f, 0.76f, 1.0f, wood);                    // table
+        room(4.0f, 3.5f, 3.f, { 176, 152, 124, 255 }, false);
+        WorldArt::DrawProp(Prop::SOFA,  at(3.3f, -0.6f, 0.f), toCamera);
+        WorldArt::DrawProp(Prop::TABLE, at(1.9f, -1.0f, 0.f), toCamera);
         DrawSphere(at(2.6f, -0.8f, 2.4f), 0.12f, { 230, 200, 140, 220 });    // dim lamp glow
     } else if (sceneId == "act2_boulevard") {
-        Color pave = { 18, 20, 26, 255 }, sea = { 8, 12, 20, 255 }, rail = { 26, 28, 30, 255 };
-        box(1.0f, 0.f, -0.05f, 8.f, 0.1f, 4.f, pave);                        // wet pavement
-        box(4.0f, 0.f, -0.02f, 8.f, 0.06f, 10.f, sea);                       // dark sea beyond
-        for (int i = -3; i <= 3; i++)
+        Color pave = { 74, 78, 88, 255 }, sea = { 34, 48, 70, 255 }, rail = { 84, 88, 92, 255 };
+        box(-2.0f, 0.f, -0.05f, 30.f, 0.1f, 10.f, pave);                        // wet pavement
+        box(63.f, 0.f, -0.6f, 300.f, 0.06f, 120.f, sea);                       // dark sea beyond
+        for (int i = -12; i <= 12; i++)
             box(2.9f, (float)i * 0.8f, 0.55f, 0.06f, 1.1f, 0.06f, rail);     // railing posts
-        box(2.9f, 0.f, 1.05f, 0.06f, 0.06f, 5.2f, rail);                     // rail top
-        box(-0.5f, -3.2f, 1.6f, 0.08f, 3.2f, 0.08f, { 30, 30, 32, 255 });    // lamp post
-        DrawSphere(at(-0.5f, -3.2f, 3.25f), 0.16f, { 235, 220, 160, 230 });  // lamp glow
+        box(2.9f, 0.f, 1.05f, 20.f, 0.06f, 0.06f, rail);                     // rail top
+        Props::DrawStreetlamp(at(-0.5f, -3.2f, 0.f), 3.2f, { 30, 30, 32, 255 }, { 235, 220, 160, 230 });
+        Props::DrawBench(at(1.0f, -2.8f, 0.f), 0.f, rail);
     } else if (sceneId == "act3_truck") {
-        Color bed = { 26, 24, 22, 255 }, rail = { 20, 18, 16, 255 }, canvas = { 34, 30, 26, 255 };
+        Color bed = { 88, 80, 66, 255 }, rail = { 78, 82, 58, 255 }, canvas = { 104, 100, 76, 255 };
         box(1.0f, 0.f, -0.05f, 3.2f, 0.1f, 5.5f, bed);                       // truck bed floor
         box(1.0f, -1.6f, 0.5f, 0.1f, 1.0f, 5.5f, rail);                      // left side rail
         box(1.0f,  1.6f, 0.5f, 0.1f, 1.0f, 5.5f, rail);                      // right side rail
-        box(-1.7f, 0.f, 0.9f, 0.1f, 1.8f, 3.2f, rail);                       // cab back wall
-        box(1.0f, 0.f, 1.7f, 3.2f, 0.06f, 5.5f, canvas);                     // canvas roof (brezent)
+        box(-1.7f, 0.f, 0.9f, 3.2f, 1.8f, 0.1f, rail);                       // cab back wall
+        box(1.0f, 0.f, 2.1f, 3.2f, 0.06f, 5.5f, canvas);                     // canvas roof (brezent)
+        for (float side : { -1.f, 1.f }) {
+            box(1.0f, side * 1.575f, 1.75f, 0.05f, 0.7f, 5.5f, canvas);      // its sides, half rolled up
+            for (float f : { -0.4f, 1.2f, 2.8f }) box(f, side * 1.6f, 1.5f, 0.06f, 1.2f, 0.06f, rail);
+            box(1.0f, side * 1.05f, 0.40f, 0.45f, 0.06f, 5.4f, { 110, 86, 58, 255 });   // benches
+        }
+        WorldArt::DrawProp(Prop::CRATES, at(3.3f, 0.f, 0.f), toCamera, 0.6f);
     } else if (sceneId == "act4_hospital") {
-        Color wall = { 30, 12, 10, 255 }, floor = { 20, 9, 8, 255 }, table = { 60, 60, 62, 255 };
+        Color floor = { 78, 66, 60, 255 }, table = { 60, 60, 62, 255 };
         box(1.4f, 0.f, -0.05f, 6.f, 0.1f, 5.f, floor);
-        box(3.4f, 0.f, 1.4f,   6.f, 2.8f, 0.2f, wall);
-        box(1.6f, 0.f, 0.5f,   1.8f, 0.15f, 0.6f, table);                    // operating table
+        room(3.4f, 3.f, 2.8f, { 168, 140, 126, 255 }, true);
+        Props::DrawHospitalBed(at(1.6f, 0.f, 0.f), 0.f, table, { 200, 200, 195, 255 });
+        Props::DrawIvStand(at(2.5f, 1.0f, 0.f), 1.5f);
         DrawSphere(at(1.6f, 0.f, 2.3f), 0.10f, { 235, 225, 200, 230 });      // bare bulb
     } else if (sceneId == "act5_reunion") {
-        Color ground = { 60, 56, 40, 255 }, facade = { 78, 70, 56, 255 };
-        box(2.0f, 0.f, -0.05f, 9.f, 0.1f, 8.f, ground);
-        box(5.5f, 0.f, 3.f,    9.f, 6.f, 0.3f, facade);                      // building facade
+        Color ground = { 138, 128, 106, 255 };
+        box(2.0f, 0.f, -0.05f, 60.f, 0.1f, 60.f, ground);
+        box(5.5f, 0.f, 3.5f, 26.f, 7.f, 0.3f, { 206, 190, 156, 255 });      // building facade
         for (int row = 0; row < 3; row++)
-            for (int col = -3; col <= 3; col++)
-                box(5.4f, (float)col * 1.1f, 1.5f + row * 1.6f, 0.5f, 0.7f, 0.05f,
-                    { 200, 190, 150, 200 });                                  // balcony windows
-        static const Color flagColors[3] = { { 60,140,210,255 }, { 200,40,40,255 }, { 60,160,90,255 } };
-        for (int i = 0; i < 3; i++)
-            box(5.2f, -2.f + i * 2.f, 3.6f, 0.5f, 0.9f, 0.04f, flagColors[i]); // flags on balconies
+            for (int col = -5; col <= 5; col++)
+                box(5.34f, (float)col * 1.9f, 1.5f + row * 1.9f, 0.8f, 1.1f, 0.05f,
+                    { 78, 92, 104, 255 });                                  // balcony windows
+        static const Color kFlag[3] = { { 0, 146, 188, 255 }, { 206, 24, 52, 255 }, { 63, 156, 53, 255 } };
+        for (int f = -2; f <= 2; f++)                                        // flags on balconies
+            for (int i = 0; i < 3; i++)
+                box(5.30f, f * 1.9f + 0.95f, 3.05f - i * 0.22f, 1.0f, 0.22f, 0.04f, kFlag[i]);
     }
 }
 
@@ -804,6 +904,28 @@ void Game::DrawDebugSceneMenu() {
     }
 }
 
+Game::SceneGrade Game::GetGradeForScene(const std::string& sceneId) {
+    if (sceneId == "act1_kitchen")    return { { 1.06f, 1.00f, 0.90f }, 1.05f };   // warm dawn
+    if (sceneId == "act2_livingroom") return { { 1.02f, 0.98f, 0.92f }, 1.03f };   // warm, dim indoor
+    if (sceneId == "act2_boulevard")  return { { 0.90f, 0.97f, 1.08f }, 1.06f };   // cool sea night
+    if (sceneId == "act3_truck")      return { { 0.97f, 0.95f, 0.92f }, 1.10f };   // dusty convoy dark
+    if (sceneId == "togrul_death")    return { { 0.92f, 0.94f, 0.90f }, 1.15f };   // bleak, desaturated
+    if (sceneId == "act4_hospital")   return { { 1.05f, 0.92f, 0.90f }, 1.08f };   // clinical red
+    if (sceneId == "act5_reunion")    return { { 1.08f, 1.00f, 0.85f }, 1.04f };   // warm golden triumph
+    return { { 1.f, 1.f, 1.f }, 1.f };
+}
+
+// Brightness and colour of the light on the set.
+static Vector3 SceneLight(const std::string& scene) {
+    if (scene == "act1_kitchen")    return { 1.25f, 1.12f, 0.95f };
+    if (scene == "act2_livingroom") return { 1.10f, 0.94f, 0.76f };
+    if (scene == "act2_boulevard")  return { 0.72f, 0.80f, 1.00f };
+    if (scene == "act3_truck")      return { 0.78f, 0.82f, 0.95f };
+    if (scene == "act4_hospital")   return { 1.15f, 0.96f, 0.88f };
+    if (scene == "act5_reunion")    return { 1.25f, 1.18f, 1.05f };
+    return { 1.f, 1.f, 1.f };
+}
+
 void Game::DrawCutscene() {
     Camera3D cam = cutscene.GetCamera();
     const std::string& scene = cutscene.SceneId();
@@ -824,7 +946,12 @@ void Game::DrawCutscene() {
     // "focus on the tea glass" beat, before the TV alarm really takes over.
     bool useDof = dofShaderOk && cutsceneRTOk &&
                   scene == "act1_kitchen" && cutscene.Time() < 3.0f;
-    bool useEffect = useConcussion || useDof;
+    // Per-act colour grade (see GetGradeForScene) — fills in for every other
+    // moment of every cutscene, so DOF/concussion (each already their own
+    // deliberately more extreme look) take priority over it when active
+    // rather than stacking two full-frame passes.
+    bool useGrade  = gradeShaderOk && cutsceneRTOk && !useConcussion && !useDof;
+    bool useEffect = useConcussion || useDof || useGrade;
     if (useEffect) {
         BeginTextureMode(cutsceneRT);
         // Render textures aren't auto-cleared between frames — without this
@@ -835,42 +962,48 @@ void Game::DrawCutscene() {
         // composited below instead of showing this scene's own backdrop.
         ClearBackground({ 44, 50, 60, 255 });
     }
+    Vector3 light = SceneLight(scene);
+    WorldArt::SetLight(light);
+    ClearBackground({ (unsigned char)(140 * light.x), (unsigned char)(142 * light.y), (unsigned char)(144 * light.z), 255 });
 
     BeginMode3D(cam);
         if (truckEstablishing) {
-            if (m939TruckLoaded) DrawModel(m939Truck, cutscene.Origin(), 1.f, WHITE);
+            Vector3 o = cutscene.Origin();
+            WorldArt::BeginProps();
+            DrawCube({ o.x, o.y - 0.05f, o.z }, 400.f, 0.1f, 400.f, { 92, 84, 66, 255 });
+            WorldArt::EndProps();
+            WorldArt::DrawProp(WorldArt::Prop::TRUCK, o, 180.f);
         } else if (indoor) {
+            if (scene == "act5_reunion") WorldArt::DrawSky(cam);
+            WorldArt::BeginProps();
             DrawIndoorSet(scene, cutscene.Origin(), cutscene.OriginYaw());
+            WorldArt::EndProps();
         } else {
+            WorldArt::DrawSky(cam);
             level.Draw();
         }
-        // Actors reuse Enemy::DrawWithModel purely for its posing/mesh-
-        // filtering logic (skip the bundled weapon submeshes, apply the
-        // shared skinned Soldier.glb) — this isn't a real Enemy, just a
-        // convenient way to draw the same rig. dead actors (Toğrul's body)
-        // reuse the DEAD pose fully settled (see Enemy::kDeathFallTime);
-        // everyone else stands in a neutral (PATROL) pose, tinted per
-        // character (see Cutscene.cpp) since there's only the one rig.
-        // Skipped during the truck's exterior establishing shot — Toğrul/
-        // Vasif haven't been cut to yet, and their positions are authored
-        // relative to the interior box set, not this wide exterior framing.
-        if (soldierLoaded && !truckEstablishing) {
-            for (const auto& a : cutscene.Actors()) {
-                Enemy actor;
-                actor.position = a.position;
-                actor.yaw      = a.yawDeg;
-                if (a.dead) {
-                    actor.state      = EnemyState::DEAD;
-                    actor.deathTimer = Enemy::kDeathFallTime;
-                } else {
-                    actor.state = EnemyState::PATROL;
-                }
-                bool hasTint = (a.tint.r != 255 || a.tint.g != 255 || a.tint.b != 255 || a.tint.a != 255);
-                actor.DrawWithModel(soldierModel, hasTint ? &a.tint : nullptr);
+        // Nobody is in the truck's exterior shot: their places belong to the interior set.
+        if (!truckEstablishing)
+            for (size_t i = 0; i < cutscene.Actors().size(); i++) {
+                const CutsceneActor& a = cutscene.Actors()[i];
+                if (!a.dead) WorldArt::DrawShadow(a.position, 0.5f, 0.5f);
+                Characters::DrawActor(scene.c_str(), (int)i, a, cutscene.Time());
             }
-        }
         if (scene == "act1_kitchen")       kitchenSteam.Draw();
         else if (scene == "act2_boulevard") boulevardRain.Draw();
+        else if (scene == "togrul_death" && cutscene.Time() >= 11.0f) {
+            // Matches Cutscene.cpp's chevPos (bodyPos + {0,0.16,0}) exactly —
+            // duplicated here rather than exposed through Cutscene, same
+            // pattern as SceneAt's other callers (see this file's header
+            // comment on SceneAt).
+            Vector3 chevPos = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 2.5f, 0.6f, 0.40f);
+            Props::DrawChevron(chevPos, cutscene.OriginYaw() + 40.f, 1.3f, { 90, 40, 35, 255 });
+        } else if (scene == "act5_reunion" && cutscene.Time() >= 15.3f) {
+            Vector3 handPos = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 1.8f, -0.9f, 1.05f);
+            Props::DrawRing(Vector3Add(handPos, { 0.03f, 0.f, 0.f }), 1.6f);
+            Props::DrawChevron(Vector3Add(handPos, { -0.05f, 0.05f, 0.f }), cutscene.OriginYaw(), 1.3f,
+                                { 90, 40, 35, 255 });
+        }
     EndMode3D();
     // BeginMode3D re-enables depth testing internally; disable it before the
     // 2D overlay below or the letterbox bars/subtitle get depth-clipped
@@ -902,9 +1035,9 @@ void Game::DrawCutscene() {
             BeginShaderMode(concussionShader);
                 DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
             EndShaderMode();
-        } else {
-            // useDof: eases in over 0.3s, holds, eases out over the last 0.8s
-            // before the TV alarm/dialogue takes over the frame.
+        } else if (useDof) {
+            // eases in over 0.3s, holds, eases out over the last 0.8s before
+            // the TV alarm/dialogue takes over the frame.
             float t   = cutscene.Time();
             float in  = Clamp(t / 0.3f, 0.f, 1.f);
             float out = Clamp((3.0f - t) / 0.8f, 0.f, 1.f);
@@ -914,6 +1047,20 @@ void Game::DrawCutscene() {
             SetShaderValue(dofShader, dofResLoc, &res, SHADER_UNIFORM_VEC2);
             SetShaderValue(dofShader, dofIntensLoc, &intensity, SHADER_UNIFORM_FLOAT);
             BeginShaderMode(dofShader);
+                DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
+            EndShaderMode();
+        } else {
+            // useGrade: no scripted effect active this frame — just the
+            // scene's own grain/vignette/colour grade (see GetGradeForScene).
+            float t = cutscene.Time();
+            SceneGrade grade = GetGradeForScene(scene);
+            float grain = 0.035f;
+
+            SetShaderValue(gradeShader, gradeTimeLoc, &t, SHADER_UNIFORM_FLOAT);
+            SetShaderValue(gradeShader, gradeGrainLoc, &grain, SHADER_UNIFORM_FLOAT);
+            SetShaderValue(gradeShader, gradeTintLoc, &grade.tint, SHADER_UNIFORM_VEC3);
+            SetShaderValue(gradeShader, gradeContrastLoc, &grade.contrast, SHADER_UNIFORM_FLOAT);
+            BeginShaderMode(gradeShader);
                 DrawTextureRec(cutsceneRT.texture, src, { 0, 0 }, WHITE);
             EndShaderMode();
         }

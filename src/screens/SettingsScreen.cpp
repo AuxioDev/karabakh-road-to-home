@@ -1,4 +1,5 @@
 #include "screens/SettingsScreen.h"
+#include "core/DevArgs.h"
 #include "core/ConfigIO.h"
 #include "raymath.h"
 #include <cstdio>
@@ -490,5 +491,5 @@ void SettingsScreen::Draw() {
               hfs, 1, Wa(P_HINT, fa));
     }
 
-    EndDrawing();
+    DevArgs::EndFrame();
 }

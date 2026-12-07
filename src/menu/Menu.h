@@ -9,6 +9,7 @@
 struct MenuButton {
     std::string label;
     GameState   targetState;
+    bool        isContinue;   // true = resume from checkpoint instead of a fresh Open()
     Rectangle   bounds;
     bool        hovered;
     float       hoverAlpha;   // 0..1, animated
@@ -29,6 +30,11 @@ public:
     void      ResetTransition()        { shouldTransition = false; }
     bool      ShouldQuit()       const { return shouldQuit; }
     void      SuppressEscOnce()        { escSuppressed = true; }
+
+    // true if the button that triggered the last PLAYING transition was
+    // CONTINUE — main.cpp uses this to call Game::ContinueFromSave() instead
+    // of Game::Open(). Only meaningful the frame ShouldTransition() reads true.
+    bool      WantsContinue()    const { return wantsContinue; }
 
 private:
     void BuildButtons();
@@ -54,6 +60,8 @@ private:
     GameState nextState;
     bool      shouldTransition;
     bool      shouldQuit;
+    bool      wantsContinue;
+    bool      continueAvailable;   // cached SaveSystem::Exists() check, refreshed each Update()
 
     float titleAlpha;
 

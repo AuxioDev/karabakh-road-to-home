@@ -45,10 +45,18 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         Vector3 lookLow  = Vector3Add(bodyPos, { 0.f, 0.25f, 0.f });
         Vector3 camA = at(0.5f, 1.6f, 1.5f);
         Vector3 camB = at(1.0f, 1.0f, 0.5f);
+        // Final push: the last line ("Müharibənin bütün romantikası yox
+        // olur. Yalnız borc qalır.") is literally about what's left once
+        // the fight's over — cut to a close-up on the "Gəncə" chevron on
+        // his chest (see Game::DrawCutscene, which draws it from this same
+        // t >= 11.0f window — see chevPos below).
+        Vector3 chevPos  = Vector3Add(bodyPos, { 0.f, 0.40f, 0.f });
+        Vector3 camChest = at(1.95f, 0.45f, 0.80f);
         camKeys = {
-            { 0.0f, camA, lookHigh },
-            { 2.0f, camB, lookLow  },
-            { 9.5f, camB, lookLow  },
+            { 0.0f,  camA,     lookHigh },
+            { 2.0f,  camB,     lookLow  },
+            { 9.5f,  camB,     lookLow  },
+            { 11.5f, camChest, chevPos  },
         };
 
         // voicePath left empty until real recordings exist — drop a .wav at
@@ -71,7 +79,7 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
     // own body during gameplay; the TV announcer is off-screen audio/subtitle.
     if (id == "act1_kitchen") {
         Vector3 anaPos = at(1.8f, 0.6f, 0.f);
-        actors.push_back({ anaPos, originYawDeg + 180.f, false, { 235, 225, 210, 255 } });
+        actors.push_back({ anaPos, originYawDeg + 180.f, false, { 235, 225, 210, 255 }, true });
         Vector3 look = Vector3Add(anaPos, { 0.f, 1.5f, 0.f });
 
         camKeys = {
@@ -94,7 +102,7 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
     // same fRight previously put her standing on top of it.
     if (id == "act2_livingroom") {
         Vector3 anaPos = at(2.2f, 1.0f, 0.f);
-        actors.push_back({ anaPos, originYawDeg + 150.f, false, { 235, 225, 210, 255 } });
+        actors.push_back({ anaPos, originYawDeg + 150.f, false, { 235, 225, 210, 255 }, true });
         Vector3 look = Vector3Add(anaPos, { 0.f, 1.45f, 0.f });
 
         camKeys = {
@@ -113,7 +121,7 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
     // ── Act II: Bakı bulvarı, gecə 23:45 ─────────────────────────────────────
     if (id == "act2_boulevard") {
         Vector3 leylaPos = at(2.2f, 0.4f, 0.f);
-        actors.push_back({ leylaPos, originYawDeg + 190.f, false, { 225, 220, 230, 255 } });
+        actors.push_back({ leylaPos, originYawDeg + 190.f, false, { 225, 220, 230, 255 }, true });
         Vector3 look = Vector3Add(leylaPos, { 0.f, 1.5f, 0.f });
 
         camKeys = {
@@ -133,9 +141,9 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
     if (id == "act3_truck") {
         Vector3 togrulPos = at(1.5f, -0.9f, 0.f);
         Vector3 vasifPos  = at(2.4f,  0.9f, 0.f);
-        actors.push_back({ togrulPos, originYawDeg + 210.f, false, { 210, 190, 160, 255 } });
-        actors.push_back({ vasifPos,  originYawDeg + 160.f, false, { 150, 145, 130, 255 } });
-        Vector3 look = Vector3Add(togrulPos, { 0.f, 1.4f, 0.f });
+        actors.push_back({ togrulPos, originYawDeg + 120.f, false, { 210, 190, 160, 255 } });
+        actors.push_back({ vasifPos,  originYawDeg + 240.f, false, { 150, 145, 130, 255 } });
+        Vector3 look = at(2.0f, 0.f, 0.95f);   // both of them, seated
 
         // Exterior establishing shot (t=0-3s) — the real M939 model (see
         // Game::DrawCutscene) is drawn at `origin` with identity rotation,
@@ -149,10 +157,10 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         camKeys = {
             { 0.0f,  truckWide,  truckLook },
             { 2.8f,  truckClose, truckLook },
-            { 3.0f,  at(-0.3f, -1.6f, 1.35f), look },
-            { 14.0f, at( 0.6f,  0.3f, 1.3f),  look },
-            { 23.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
-            { 30.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
+            { 3.0f,  at(-1.3f, -0.5f, 1.45f), look },
+            { 14.0f, at(-0.8f,  0.2f, 1.3f),  look },
+            { 23.0f, at(-0.8f,  0.2f, 1.3f),  at(1.0f, 0.f, 1.2f) },
+            { 30.0f, at(-0.8f,  0.2f, 1.3f),  at(1.0f, 0.f, 1.2f) },
         };
         lines = {
             { 0.2f,  2.2f, "",              "Gecə saat 03:30. Füzuli istiqamətinə gedən KAMAZ-ın kuzovu. Qaranlıq, tozlu yol, silah dəstələrinin cingiltisi.", "" },
@@ -210,14 +218,23 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
     if (id == "act5_reunion") {
         Vector3 anaPos   = at(2.6f,  0.9f, 0.f);
         Vector3 leylaPos = at(2.6f, -0.9f, 0.f);
-        actors.push_back({ anaPos,   originYawDeg + 200.f, false, { 235, 225, 210, 255 } });
-        actors.push_back({ leylaPos, originYawDeg + 160.f, false, { 225, 220, 230, 255 } });
+        actors.push_back({ anaPos,   originYawDeg + 200.f, false, { 235, 225, 210, 255 }, true });
+        actors.push_back({ leylaPos, originYawDeg + 160.f, false, { 225, 220, 230, 255 }, true });
         Vector3 look = Vector3Add(anaPos, { 0.f, 1.3f, 0.f });
 
+        // Final push: the closing line ("Fərid boyun zəncirini çıxarır...")
+        // is the ring/chevron hand-off — the script's own "culminating
+        // montage gesture" (see the analysis doc's section 1.2). Push in
+        // on Fərid's hands between him and Leyla; Game::DrawCutscene draws
+        // the ring + chevron at this same handPos from t >= 15.3f.
+        Vector3 handPos  = at(1.8f, -0.9f, 1.05f);
+        Vector3 camHands = at(0.7f, -0.6f, 1.3f);
         camKeys = {
             { 0.0f,  at(-0.5f, -2.2f, 1.6f), look },
             { 9.0f,  at( 1.5f, -0.2f, 1.5f), look },
-            { 19.0f, at( 1.5f, -0.2f, 1.5f), look },
+            { 15.3f, at( 1.5f, -0.2f, 1.5f), look },
+            { 15.6f, camHands,               handPos },
+            { 19.0f, camHands,               handPos },
         };
         lines = {
             { 0.2f,  4.5f, "", "Sıx, keçilməz dumanda Şuşa qayalarına hücum. Fərid Vasif Dayı ilə önd gedir. Bıçaqla döyüşlər, əl-ələ atışma. Nəhayət — azad edilmiş şəhərin üzərində bayraq qaldırılır.", "" },

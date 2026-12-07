@@ -1,4 +1,5 @@
 #include "screens/CreditsScreen.h"
+#include "core/DevArgs.h"
 #include "raymath.h"
 
 // ── palette ──────────────────────────────────────────────────────────────────
@@ -102,9 +103,19 @@ void CreditsScreen::BuildEntries() {
         { K::DIVIDER,     nullptr,                             nullptr            },
         { K::SECTION,     "3D ASSETS",                         nullptr            },
         { K::SPACER,      nullptr,                             nullptr            },
-        { K::ROLE,        "M939 Truck, Soldier Model",         nullptr            },
-        { K::NAME,        "J-Toastie (poly.pizza)",            nullptr            },
-        { K::NOTE,        "Licensed CC-BY 3.0",                nullptr            },
+        { K::ROLE,        "Military man (poly.pizza/m/3AiqeNLKkP)", nullptr       },
+        { K::NAME,        "madtrollstudio",                    nullptr            },
+        { K::NOTE,        "CC BY 3.0  (creativecommons.org/licenses/by/3.0), recoloured, new animation", nullptr },
+        { K::SPACER,      nullptr,                             nullptr            },
+        { K::ROLE,        "Fps Rig AKM (poly.pizza/m/U6l6wjxFhC),  M939 truck", nullptr },
+        { K::NAME,        "J-Toastie",                         nullptr            },
+        { K::NOTE,        "CC BY 3.0  (creativecommons.org/licenses/by/3.0), recoloured", nullptr },
+        { K::SPACER,      nullptr,                             nullptr            },
+        { K::ROLE,        "Women, SWAT, Universal Animation Library (CC0)", nullptr },
+        { K::NAME,        "Quaternius",                        nullptr            },
+        { K::SPACER,      nullptr,                             nullptr            },
+        { K::ROLE,        "Textures, sky, props (CC0)",        nullptr            },
+        { K::NAME,        "Poly Haven",                        nullptr            },
         { K::SPACER,      nullptr,                             nullptr            },
 
         { K::DIVIDER,     nullptr,                             nullptr            },
@@ -300,5 +311,5 @@ void CreditsScreen::Draw() {
           footerY + (kFooterH - hntfs) * 0.5f,
           hntfs, 1, Wa(CR_HINT, fa));
 
-    EndDrawing();
+    DevArgs::EndFrame();
 }
