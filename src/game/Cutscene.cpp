@@ -50,8 +50,8 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         // the fight's over — cut to a close-up on the "Gəncə" chevron on
         // his chest (see Game::DrawCutscene, which draws it from this same
         // t >= 11.0f window — see chevPos below).
-        Vector3 chevPos  = Vector3Add(bodyPos, { 0.f, 0.16f, 0.f });
-        Vector3 camChest = at(2.15f, 0.85f, 0.32f);
+        Vector3 chevPos  = Vector3Add(bodyPos, { 0.f, 0.40f, 0.f });
+        Vector3 camChest = at(1.95f, 0.45f, 0.80f);
         camKeys = {
             { 0.0f,  camA,     lookHigh },
             { 2.0f,  camB,     lookLow  },
@@ -141,9 +141,9 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
     if (id == "act3_truck") {
         Vector3 togrulPos = at(1.5f, -0.9f, 0.f);
         Vector3 vasifPos  = at(2.4f,  0.9f, 0.f);
-        actors.push_back({ togrulPos, originYawDeg + 210.f, false, { 210, 190, 160, 255 } });
-        actors.push_back({ vasifPos,  originYawDeg + 160.f, false, { 150, 145, 130, 255 } });
-        Vector3 look = Vector3Add(togrulPos, { 0.f, 1.4f, 0.f });
+        actors.push_back({ togrulPos, originYawDeg + 120.f, false, { 210, 190, 160, 255 } });
+        actors.push_back({ vasifPos,  originYawDeg + 240.f, false, { 150, 145, 130, 255 } });
+        Vector3 look = at(2.0f, 0.f, 0.95f);   // both of them, seated
 
         // Exterior establishing shot (t=0-3s) — the real M939 model (see
         // Game::DrawCutscene) is drawn at `origin` with identity rotation,
@@ -157,10 +157,10 @@ void Cutscene::Load(const std::string& id, Vector3 origin, float originYawDeg) {
         camKeys = {
             { 0.0f,  truckWide,  truckLook },
             { 2.8f,  truckClose, truckLook },
-            { 3.0f,  at(-0.3f, -1.6f, 1.35f), look },
-            { 14.0f, at( 0.6f,  0.3f, 1.3f),  look },
-            { 23.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
-            { 30.0f, at( 0.6f,  0.3f, 1.3f),  at(1.0f, 0.f, 1.4f) },
+            { 3.0f,  at(-1.3f, -0.5f, 1.45f), look },
+            { 14.0f, at(-0.8f,  0.2f, 1.3f),  look },
+            { 23.0f, at(-0.8f,  0.2f, 1.3f),  at(1.0f, 0.f, 1.2f) },
+            { 30.0f, at(-0.8f,  0.2f, 1.3f),  at(1.0f, 0.f, 1.2f) },
         };
         lines = {
             { 0.2f,  2.2f, "",              "Gecə saat 03:30. Füzuli istiqamətinə gedən KAMAZ-ın kuzovu. Qaranlıq, tozlu yol, silah dəstələrinin cingiltisi.", "" },

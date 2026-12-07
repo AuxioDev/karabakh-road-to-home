@@ -10,7 +10,7 @@ namespace {
     bool      loaded = false;
     Shader    lit = {}, skin = {}, vm = {}, propsFx = {}, terrainFx = {}, skyFx = {};
     Texture2D boxTex[(int)Tex::COUNT] = {};
-    Texture2D grass = {}, ground = {}, rock = {}, sky = {}, glow = {};
+    Texture2D grass = {}, ground = {}, rock = {}, sky = {}, glow = {}, blob = {};
     Model     propModels[(int)Prop::COUNT] = {};
     Model     skyBox = {};
 
@@ -58,6 +58,15 @@ void Load() {
     Image im = GenImageGradientRadial(64, 64, 0.f, WHITE, BLACK);   // additive: black = nothing
     glow = LoadTextureFromImage(im);
     UnloadImage(im);
+    im = GenImageColor(64, 64, BLANK);
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            float r = sqrtf((x - 31.5f) * (x - 31.5f) + (y - 31.5f) * (y - 31.5f)) / 31.5f;
+            float k = Clamp(1.f - r, 0.f, 1.f);
+            ImageDrawPixel(&im, x, y, { 0, 0, 0, (unsigned char)(150.f * k * k * (3.f - 2.f * k)) });
+        }
+    blob = LoadTextureFromImage(im);
+    UnloadImage(im);
 
     static const char* kProps[(int)Prop::COUNT] = {
         "m939", "ammo_box", "old_military_crate", "Television_01", "WoodenTable_01", "sofa_03",
@@ -73,7 +82,7 @@ void Unload() {
     Free(skyBox);
     Free(boxTex[(int)Tex::PLASTER]);
     boxTex[(int)Tex::ROCK] = {};
-    Free(grass); Free(ground); Free(rock); Free(sky); Free(glow);
+    Free(grass); Free(ground); Free(rock); Free(sky); Free(glow); Free(blob);
     Free(lit); Free(skin); Free(vm); Free(propsFx); Free(terrainFx); Free(skyFx);
 }
 
@@ -159,6 +168,30 @@ void DrawProp(Prop p, Vector3 pos, float yawDeg, float scale, float rollDeg) {
     Matrix x = MatrixMultiply(MatrixScale(scale, scale, scale), MatrixRotateY(yawDeg * DEG2RAD));
     x = MatrixMultiply(MatrixMultiply(x, MatrixRotateX(rollDeg * DEG2RAD)), MatrixTranslate(pos.x, pos.y, pos.z));
     for (int i = 0; i < m.meshCount; i++) DrawMesh(m.meshes[i], m.materials[m.meshMaterial[i]], x);
+}
+
+void DrawShadow(Vector3 pos, float rx, float rz, const std::function<float(float, float)>& groundAt) {
+    if (!blob.id) return;
+    const int nx = 2 + (int)(rx * 2.f), nz = 2 + (int)(rz * 2.f);   // enough cells to follow the slope
+    auto vertex = [&](int i, int j) {
+        float u = (float)i / nx, v = (float)j / nz;
+        float x = pos.x + (u * 2.f - 1.f) * rx, z = pos.z + (v * 2.f - 1.f) * rz;
+        rlTexCoord2f(u, v);
+        rlVertex3f(x, (groundAt ? groundAt(x, z) : pos.y) + 0.04f, z);
+    };
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    rlSetTexture(blob.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(255, 255, 255, 255);
+    for (int j = 0; j < nz; j++)
+        for (int i = 0; i < nx; i++) {
+            vertex(i, j); vertex(i, j + 1); vertex(i + 1, j + 1); vertex(i + 1, j);
+        }
+    rlEnd();
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
 }
 
 void DrawGlow(Camera3D cam, Vector3 pos, float size, Color color) {

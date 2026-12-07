@@ -20,6 +20,7 @@ static int* BuildAzCodepoints(int& count) {
         0x0130, 0x0131,  // İ ı
         0x015E, 0x015F,  // Ş ş
         0x018F, 0x0259,  // Ə ə
+        0x2014,          // em dash
     };
     for (int c : az) cps[count++] = c;
     return cps;
@@ -587,7 +588,13 @@ void Game::Update(float dt) {
 
     auto due = [&](float at) { return at >= 0.f && devTime < at && devTime + dt >= at; };
     if (due(dev.reloadAt)) { weapon.ammo = fminf(weapon.ammo, 10); weapon.StartReload(); }
-    if (due(dev.killAt)) for (auto& e : enemies) e.TakeDamage(1000.f);
+    if (due(dev.killAt)) {
+        Enemy* nearest = nullptr;
+        for (auto& e : enemies)
+            if (e.IsAlive() && (!nearest || Vector3Distance(e.position, player.foot) < Vector3Distance(nearest->position, player.foot)))
+                nearest = &e;
+        if (nearest) nearest->TakeDamage(1000.f);
+    }
     devTime += dt;
 
     player.Update(dt, *config, in, level.Colliders(),
@@ -652,7 +659,11 @@ void Game::Draw() {
         WorldArt::SetLight({ 1.f, 1.f, 1.f });
         WorldArt::DrawSky(worldCam);
         level.Draw();
-        for (const auto& e : enemies) Characters::DrawEnemy(e);
+        for (const auto& e : enemies) {
+            float r = e.IsAlive() ? 0.55f : 0.9f;
+            WorldArt::DrawShadow(e.position, r, r, [this](float x, float z) { return level.HeightAt(x, z); });
+            Characters::DrawEnemy(e);
+        }
         combatFx.Draw(worldCam);
     EndMode3D();
 
@@ -797,56 +808,78 @@ void Game::DrawIndoorSet(const std::string& sceneId, Vector3 origin, float origi
     auto box = [&](float fFwd, float fRight, float y, float w, float h, float l, Color c) {
         DrawCube(at(fFwd, fRight, y), w, h, l, c);
     };
+    using WorldArt::Prop;
+    // Back wall at fBack, side walls at +-half.
+    auto room = [&](float fBack, float half, float h, Color c, bool cracked) {
+        auto wall = [&](float fFwd, float fRight, float y, float w, float ht, float l, Color col) {
+            if (cracked) WorldArt::DrawBox(at(fFwd, fRight, y), { w, ht, l }, WorldArt::Tex::PLASTER, 2.4f, col);
+            else         box(fFwd, fRight, y, w, ht, l, col);
+        };
+        wall(fBack, 0.f, h * 0.5f, half * 2.f, h, 0.2f, c);
+        for (float side : { -half, half }) wall(fBack - 4.f, side, h * 0.5f, 0.2f, h, 8.f, c);
+    };
+    const float toCamera = originYawDeg + 180.f;
 
     if (sceneId == "act1_kitchen") {
-        Color wall = { 58, 46, 36, 255 }, floor = { 40, 32, 26, 255 }, wood = { 70, 48, 30, 255 };
+        Color floor = { 96, 74, 56, 255 }, wood = { 112, 78, 50, 255 };
         box(1.2f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);                       // floor
-        box(3.6f, 0.f, 1.5f,   7.f, 3.f,  0.2f, wall);                       // back wall
-        box(3.55f, 1.6f, 1.6f, 0.1f, 1.4f, 1.6f, { 210, 175, 120, 220 });    // window (warm dawn glow)
+        room(3.6f, 3.5f, 3.f, { 196, 180, 148, 255 }, false);
+        box(3.49f, 1.6f, 1.6f, 1.7f, 1.5f, 0.04f, { 92, 66, 44, 255 });      // window frame
+        box(3.47f, 1.6f, 1.6f, 1.5f, 1.3f, 0.04f, { 255, 214, 150, 255 });   // dawn behind it
+        box(3.1f, -0.6f, 0.35f, 1.0f, 0.7f, 0.6f, wood);                     // TV stand
+        WorldArt::DrawProp(Prop::TV, at(3.1f, -0.6f, 0.7f), toCamera);
         Props::DrawTable(at(1.0f, 0.f, 0.f), 1.4f, 0.9f, 0.72f, 0.04f, wood);
         Props::DrawArmuduGlass(at(1.0f, 0.f, 0.76f), 1.6f);                 // the Act I DOF focus object
         Props::DrawChair(at(0.30f, 0.f, 0.f),  90.f, wood);
         Props::DrawChair(at(1.70f, 0.f, 0.f), -90.f, wood);
     } else if (sceneId == "act2_livingroom") {
-        Color wall = { 44, 34, 26, 255 }, floor = { 30, 24, 20, 255 }, wood = { 66, 44, 28, 255 };
+        Color floor = { 84, 64, 50, 255 };
         box(1.5f, 0.f, -0.05f, 7.f, 0.1f, 6.f, floor);
-        box(4.0f, 0.f, 1.5f,   7.f, 3.f,  0.2f, wall);
-        box(1.8f, -0.8f, 0.38f, 1.6f, 0.76f, 1.0f, wood);                    // table
+        room(4.0f, 3.5f, 3.f, { 176, 152, 124, 255 }, false);
+        WorldArt::DrawProp(Prop::SOFA,  at(3.3f, -0.6f, 0.f), toCamera);
+        WorldArt::DrawProp(Prop::TABLE, at(1.9f, -1.0f, 0.f), toCamera);
         DrawSphere(at(2.6f, -0.8f, 2.4f), 0.12f, { 230, 200, 140, 220 });    // dim lamp glow
     } else if (sceneId == "act2_boulevard") {
-        Color pave = { 18, 20, 26, 255 }, sea = { 8, 12, 20, 255 }, rail = { 26, 28, 30, 255 };
-        box(1.0f, 0.f, -0.05f, 8.f, 0.1f, 4.f, pave);                        // wet pavement
-        box(4.0f, 0.f, -0.02f, 8.f, 0.06f, 10.f, sea);                       // dark sea beyond
-        for (int i = -3; i <= 3; i++)
+        Color pave = { 74, 78, 88, 255 }, sea = { 34, 48, 70, 255 }, rail = { 84, 88, 92, 255 };
+        box(-2.0f, 0.f, -0.05f, 30.f, 0.1f, 10.f, pave);                        // wet pavement
+        box(63.f, 0.f, -0.6f, 300.f, 0.06f, 120.f, sea);                       // dark sea beyond
+        for (int i = -12; i <= 12; i++)
             box(2.9f, (float)i * 0.8f, 0.55f, 0.06f, 1.1f, 0.06f, rail);     // railing posts
-        box(2.9f, 0.f, 1.05f, 0.06f, 0.06f, 5.2f, rail);                     // rail top
+        box(2.9f, 0.f, 1.05f, 20.f, 0.06f, 0.06f, rail);                     // rail top
         Props::DrawStreetlamp(at(-0.5f, -3.2f, 0.f), 3.2f, { 30, 30, 32, 255 }, { 235, 220, 160, 230 });
         Props::DrawBench(at(1.0f, -2.8f, 0.f), 0.f, rail);
     } else if (sceneId == "act3_truck") {
-        Color bed = { 26, 24, 22, 255 }, rail = { 20, 18, 16, 255 }, canvas = { 34, 30, 26, 255 };
+        Color bed = { 88, 80, 66, 255 }, rail = { 78, 82, 58, 255 }, canvas = { 104, 100, 76, 255 };
         box(1.0f, 0.f, -0.05f, 3.2f, 0.1f, 5.5f, bed);                       // truck bed floor
         box(1.0f, -1.6f, 0.5f, 0.1f, 1.0f, 5.5f, rail);                      // left side rail
         box(1.0f,  1.6f, 0.5f, 0.1f, 1.0f, 5.5f, rail);                      // right side rail
-        box(-1.7f, 0.f, 0.9f, 0.1f, 1.8f, 3.2f, rail);                       // cab back wall
-        box(1.0f, 0.f, 1.7f, 3.2f, 0.06f, 5.5f, canvas);                     // canvas roof (brezent)
+        box(-1.7f, 0.f, 0.9f, 3.2f, 1.8f, 0.1f, rail);                       // cab back wall
+        box(1.0f, 0.f, 2.1f, 3.2f, 0.06f, 5.5f, canvas);                     // canvas roof (brezent)
+        for (float side : { -1.f, 1.f }) {
+            box(1.0f, side * 1.575f, 1.75f, 0.05f, 0.7f, 5.5f, canvas);      // its sides, half rolled up
+            for (float f : { -0.4f, 1.2f, 2.8f }) box(f, side * 1.6f, 1.5f, 0.06f, 1.2f, 0.06f, rail);
+            box(1.0f, side * 1.05f, 0.40f, 0.45f, 0.06f, 5.4f, { 110, 86, 58, 255 });   // benches
+        }
+        WorldArt::DrawProp(Prop::CRATES, at(3.3f, 0.f, 0.f), toCamera, 0.6f);
     } else if (sceneId == "act4_hospital") {
-        Color wall = { 30, 12, 10, 255 }, floor = { 20, 9, 8, 255 }, table = { 60, 60, 62, 255 };
+        Color floor = { 78, 66, 60, 255 }, table = { 60, 60, 62, 255 };
         box(1.4f, 0.f, -0.05f, 6.f, 0.1f, 5.f, floor);
-        box(3.4f, 0.f, 1.4f,   6.f, 2.8f, 0.2f, wall);
+        room(3.4f, 3.f, 2.8f, { 168, 140, 126, 255 }, true);
         Props::DrawHospitalBed(at(1.6f, 0.f, 0.f), 0.f, table, { 200, 200, 195, 255 });
         Props::DrawIvStand(at(2.5f, 1.0f, 0.f), 1.5f);
         DrawSphere(at(1.6f, 0.f, 2.3f), 0.10f, { 235, 225, 200, 230 });      // bare bulb
     } else if (sceneId == "act5_reunion") {
-        Color ground = { 60, 56, 40, 255 }, facade = { 78, 70, 56, 255 };
-        box(2.0f, 0.f, -0.05f, 9.f, 0.1f, 8.f, ground);
-        box(5.5f, 0.f, 3.f,    9.f, 6.f, 0.3f, facade);                      // building facade
+        Color ground = { 138, 128, 106, 255 };
+        box(2.0f, 0.f, -0.05f, 60.f, 0.1f, 60.f, ground);
+        box(5.5f, 0.f, 3.5f, 26.f, 7.f, 0.3f, { 206, 190, 156, 255 });      // building facade
         for (int row = 0; row < 3; row++)
-            for (int col = -3; col <= 3; col++)
-                box(5.4f, (float)col * 1.1f, 1.5f + row * 1.6f, 0.5f, 0.7f, 0.05f,
-                    { 200, 190, 150, 200 });                                  // balcony windows
-        static const Color flagColors[3] = { { 60,140,210,255 }, { 200,40,40,255 }, { 60,160,90,255 } };
-        for (int i = 0; i < 3; i++)
-            box(5.2f, -2.f + i * 2.f, 3.6f, 0.5f, 0.9f, 0.04f, flagColors[i]); // flags on balconies
+            for (int col = -5; col <= 5; col++)
+                box(5.34f, (float)col * 1.9f, 1.5f + row * 1.9f, 0.8f, 1.1f, 0.05f,
+                    { 78, 92, 104, 255 });                                  // balcony windows
+        static const Color kFlag[3] = { { 0, 146, 188, 255 }, { 206, 24, 52, 255 }, { 63, 156, 53, 255 } };
+        for (int f = -2; f <= 2; f++)                                        // flags on balconies
+            for (int i = 0; i < 3; i++)
+                box(5.30f, f * 1.9f + 0.95f, 3.05f - i * 0.22f, 1.0f, 0.22f, 0.04f, kFlag[i]);
     }
 }
 
@@ -884,11 +917,12 @@ Game::SceneGrade Game::GetGradeForScene(const std::string& sceneId) {
 
 // Brightness and colour of the light on the set.
 static Vector3 SceneLight(const std::string& scene) {
-    if (scene == "act1_kitchen")    return { 1.00f, 0.92f, 0.82f };
-    if (scene == "act2_livingroom") return { 0.85f, 0.74f, 0.60f };
-    if (scene == "act2_boulevard")  return { 0.50f, 0.56f, 0.70f };
-    if (scene == "act3_truck")      return { 0.42f, 0.45f, 0.54f };
-    if (scene == "act4_hospital")   return { 0.90f, 0.76f, 0.70f };
+    if (scene == "act1_kitchen")    return { 1.25f, 1.12f, 0.95f };
+    if (scene == "act2_livingroom") return { 1.10f, 0.94f, 0.76f };
+    if (scene == "act2_boulevard")  return { 0.72f, 0.80f, 1.00f };
+    if (scene == "act3_truck")      return { 0.78f, 0.82f, 0.95f };
+    if (scene == "act4_hospital")   return { 1.15f, 0.96f, 0.88f };
+    if (scene == "act5_reunion")    return { 1.25f, 1.18f, 1.05f };
     return { 1.f, 1.f, 1.f };
 }
 
@@ -950,8 +984,11 @@ void Game::DrawCutscene() {
         }
         // Nobody is in the truck's exterior shot: their places belong to the interior set.
         if (!truckEstablishing)
-            for (size_t i = 0; i < cutscene.Actors().size(); i++)
-                Characters::DrawActor(scene.c_str(), (int)i, cutscene.Actors()[i], cutscene.Time());
+            for (size_t i = 0; i < cutscene.Actors().size(); i++) {
+                const CutsceneActor& a = cutscene.Actors()[i];
+                if (!a.dead) WorldArt::DrawShadow(a.position, 0.5f, 0.5f);
+                Characters::DrawActor(scene.c_str(), (int)i, a, cutscene.Time());
+            }
         if (scene == "act1_kitchen")       kitchenSteam.Draw();
         else if (scene == "act2_boulevard") boulevardRain.Draw();
         else if (scene == "togrul_death" && cutscene.Time() >= 11.0f) {
@@ -959,7 +996,7 @@ void Game::DrawCutscene() {
             // duplicated here rather than exposed through Cutscene, same
             // pattern as SceneAt's other callers (see this file's header
             // comment on SceneAt).
-            Vector3 chevPos = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 2.5f, 0.6f, 0.16f);
+            Vector3 chevPos = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 2.5f, 0.6f, 0.40f);
             Props::DrawChevron(chevPos, cutscene.OriginYaw() + 40.f, 1.3f, { 90, 40, 35, 255 });
         } else if (scene == "act5_reunion" && cutscene.Time() >= 15.3f) {
             Vector3 handPos = SceneAt(cutscene.Origin(), cutscene.OriginYaw(), 1.8f, -0.9f, 1.05f);

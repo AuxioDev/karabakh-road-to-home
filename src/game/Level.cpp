@@ -417,7 +417,7 @@ void Level::Draw() const {
                 float   rise = HeightAt(at.x, at.z + 1.f) - HeightAt(at.x, at.z - 1.f);
                 float   roll = -RAD2DEG * atan2f(rise, 2.f);
                 if (WorldArt::HasProp(WorldArt::Prop::TRUCK))
-                    WorldArt::DrawProp(WorldArt::Prop::TRUCK, { at.x, at.y - 0.15f, at.z }, 0.f, 1.f, roll);
+                    WorldArt::DrawProp(WorldArt::Prop::TRUCK, { at.x, at.y - 0.25f, at.z }, 0.f, 1.f, roll);
                 else
                     Props::DrawTruckPlaceholder(at, roll);
                 break;
@@ -435,6 +435,12 @@ void Level::Draw() const {
         }
     }
     WorldArt::EndProps();
+
+    for (const auto& p : props) {
+        float hw = (p.bounds.max.x - p.bounds.min.x) * 0.5f, hd = (p.bounds.max.z - p.bounds.min.z) * 0.5f;
+        WorldArt::DrawShadow({ p.bounds.min.x + hw, 0.f, p.bounds.min.z + hd }, hw + 0.7f, hd + 0.7f,
+                             [this](float x, float z) { return HeightAt(x, z); });
+    }
 }
 
 void Level::CheckTriggers(Vector3 playerPos,

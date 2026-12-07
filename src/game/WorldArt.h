@@ -1,5 +1,6 @@
 #pragma once
 #include "raylib.h"
+#include <functional>
 
 // Shaders, textures and static models of the world. Everything degrades to the
 // plain procedural look when a file is missing or there is no window.
@@ -28,6 +29,10 @@ namespace WorldArt {
     enum class Prop { TRUCK, AMMO_BOX, CRATES, TV, TABLE, SOFA, COUNT };
     bool HasProp(Prop p);
     void DrawProp(Prop p, Vector3 floorPos, float yawDeg, float scale = 1.f, float rollDeg = 0.f);
+
+    // Soft dark spot on the ground; groundAt gives the height, or pos.y if empty.
+    void DrawShadow(Vector3 pos, float radiusX, float radiusZ,
+                    const std::function<float(float, float)>& groundAt = nullptr);
 
     // Soft round glow facing the camera: muzzle flashes.
     void DrawGlow(Camera3D cam, Vector3 pos, float size, Color color);

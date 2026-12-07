@@ -268,12 +268,14 @@ void DrawActor(const char* scene, int index, const CutsceneActor& actor, float t
         return;
     }
     if (actor.dead) {
-        // The clip falls backwards from where the soldier stood; the scene's
-        // position is where the chest ends up, the body lying along Z.
+        // The clip falls backwards from where the soldier stood: put the chest
+        // at the actor's position, the body lying across the scene's view.
+        float   yaw  = actor.yawDeg + 50.f, yr = yaw * DEG2RAD;
+        Vector3 feet = Vector3Add(actor.position, { sinf(yr), 0.f, cosf(yr) });
         a.clip = soldier.FindClip("Death");
         a.time = 100.f;
         a.loop = false;
-        DrawSoldier(a, Vector3Add(actor.position, { 0.f, 0.f, 1.0f }), 0.f, Look::ALLY, false);
+        DrawSoldier(a, feet, yaw, Look::ALLY, false);
         return;
     }
     a.clip = soldier.FindClip(!strcmp(scene, "act3_truck") ? "Sit" : "Talk");

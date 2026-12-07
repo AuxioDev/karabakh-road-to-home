@@ -219,7 +219,7 @@ void DrawChevron(Vector3 pos, float yawDeg, float scale, Color patchColor) {
 }
 
 void DrawRockCluster(Vector3 floorPos, float w, float d, float h, unsigned int seed) {
-    DrawBlockRow(floorPos, w, d, h, 1.1f, 9.f, WorldArt::Tex::ROCK, { 205, 202, 196, 255 }, seed);
+    DrawBlockRow(floorPos, w, d, h, 1.1f, 9.f, WorldArt::Tex::ROCK, { 176, 190, 198, 255 }, seed);
 
     // Loose stones around the foot of it.
     h *= 0.45f;
