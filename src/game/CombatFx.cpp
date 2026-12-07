@@ -1,4 +1,5 @@
 #include "game/CombatFx.h"
+#include "game/WorldArt.h"
 #include "raymath.h"
 #include <algorithm>
 #include <cmath>
@@ -55,7 +56,7 @@ void CombatFx::Update(float dt) {
         return f.age > kFlashTime; }), flashes.end());
 }
 
-void CombatFx::Draw() const {
+void CombatFx::Draw(const Camera3D& cam) const {
     for (const auto& p : puffs) {
         float t = p.age / p.life;
         DrawSphereEx(p.pos, p.size * (1.f + 1.5f * t), 4, 6,
@@ -72,7 +73,7 @@ void CombatFx::Draw() const {
     }
     for (const auto& f : flashes) {
         float k = 1.f - f.age / kFlashTime;
-        DrawSphereEx(f.pos, 0.10f * (0.5f + k), 6, 8, { 255, 244, 190, 255 });
-        DrawSphereEx(f.pos, 0.20f * (0.5f + k), 6, 8, { 255, 190, 80, 90 });
+        WorldArt::DrawGlow(cam, f.pos, 0.5f * (0.5f + k), { 255, 140, 50, 170 });
+        WorldArt::DrawGlow(cam, f.pos, 0.22f * (0.5f + k), { 255, 240, 200, 255 });
     }
 }

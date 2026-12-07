@@ -1,5 +1,6 @@
 #include "game/Level.h"
 #include "game/Props.h"
+#include "game/WorldArt.h"
 #include "raymath.h"
 #include <cmath>
 
@@ -234,6 +235,7 @@ void Level::GenerateTerrain() {
         terrain.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = terrainTex;
     }
     UnloadImage(colImg);
+    WorldArt::SetupTerrain(terrain);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -386,6 +388,7 @@ void Level::Draw() const {
     if (terrainLoaded)
         DrawModel(terrain, { 0.f, 0.f, 0.f }, 1.f, WHITE);
 
+    WorldArt::BeginProps();
     // Cover — same collider footprint as always (see PlaceProps), drawn as
     // a rock cluster / sandbag wall / rubble pile instead of a flat box.
     for (const auto& p : props) {
@@ -397,14 +400,26 @@ void Level::Draw() const {
                               (p.bounds.min.z + p.bounds.max.z) * 0.5f };
         unsigned int seed = (unsigned int)(fabsf(floorPos.x) * 131.f + fabsf(floorPos.z) * 977.f) + 1u;
         switch (p.kind) {
-            case 1:  Props::DrawSandbagWall(floorPos, w, d, h, 0.f, seed); break;
+            case 1: {
+                Props::DrawSandbagWall(floorPos, w, d, h, 0.f, seed);
+                // Ammunition on the ground behind it, on alternate ends.
+                float   side = seed % 2 ? 1.f : -1.f;
+                Vector3 box  = { floorPos.x + side * (w * 0.5f - 0.5f), 0.f, p.bounds.max.z + 0.35f };
+                box.y = HeightAt(box.x, box.z);
+                WorldArt::DrawProp(WorldArt::Prop::AMMO_BOX, box, side * 20.f);
+                break;
+            }
             case 2:  Props::DrawRubblePile(floorPos, w, d, h, seed);       break;
             case 3:  Props::DrawRuinWall(floorPos, w, d, h, seed);         break;
             case 4: {
                 // Tilted with the slope it slid down, long side along X.
                 Vector3 at   = { floorPos.x, HeightAt(floorPos.x, floorPos.z), floorPos.z };
                 float   rise = HeightAt(at.x, at.z + 1.f) - HeightAt(at.x, at.z - 1.f);
-                Props::DrawTruckPlaceholder(at, -RAD2DEG * atan2f(rise, 2.f));
+                float   roll = -RAD2DEG * atan2f(rise, 2.f);
+                if (WorldArt::HasProp(WorldArt::Prop::TRUCK))
+                    WorldArt::DrawProp(WorldArt::Prop::TRUCK, { at.x, at.y - 0.15f, at.z }, 0.f, 1.f, roll);
+                else
+                    Props::DrawTruckPlaceholder(at, roll);
                 break;
             }
             default: Props::DrawRockCluster(floorPos, w, d, h, seed);      break;
@@ -419,6 +434,7 @@ void Level::Draw() const {
             default: Props::DrawBush(dp.pos, dp.scale, dp.seed);                break;
         }
     }
+    WorldArt::EndProps();
 }
 
 void Level::CheckTriggers(Vector3 playerPos,

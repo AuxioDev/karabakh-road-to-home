@@ -1,5 +1,6 @@
 #pragma once
 #include "raylib.h"
+#include "game/CharacterAnim.h"
 #include <vector>
 
 class Level;
@@ -55,22 +56,22 @@ struct Enemy {
     bool    warningBurst = true;   // the first burst of an engagement always misses
     int     shotsFired   = 0;      // bullets that left the muzzle this frame
 
-    // Death fall: no baked death animation exists for this rig (Soldier.glb's
-    // own clip is static and Hell2025 — the source project — doesn't ship one
-    // for a humanoid either, only per-creature ones like Shark_Die), so the
-    // keel-over is driven procedurally by this timer instead of bone poses —
-    // see DrawWithModel.
     float deathTimer     = 0.f;
-    float deathFallSign  = 1.f;   // +1/-1, randomized per death for variety
-    static constexpr float kDeathFallTime = 0.5f;
+    float deathFallSign  = 1.f;   // +1/-1, randomized per death: which death clip
+
+    // ── Body (Characters::UpdateEnemy) ───────────────────────────────────────
+    CharacterAnim anim;
+    Vector3 animPos     = {};      // last frame's position
+    float   animSpeed   = 0.f;     // smoothed ground speed
+    float   animHp      = 100.f;
+    float   flinchTimer = 0.f;
+    float   shootTimer  = 0.f;
+    Vector3 headCenter  = { 0.f, 1.71f, 0.01f };   // hit zones: body space, +X left, +Z ahead
+    Vector3 hipCenter   = { 0.f, 0.85f, 0.f };
 
     void Init(Vector3 pos, float startYaw, std::vector<Vector3> wps);
     void Update(float dt, const EnemyTarget& target, const Level& level);
-    void Draw()                              const;
-    // tintOverride: nullptr (default) picks the usual state-based combat
-    // tint; pass a colour to force it — used by cutscene actors standing in
-    // for a specific character (see Game::DrawCutscene).
-    void DrawWithModel(const Model& m, const Color* tintOverride = nullptr) const;
+    void Draw() const;   // plain shapes, if the soldier model is missing
     void TakeDamage(float dmg);
     // Something gave the player away (a shot, a hit, a neighbour's death).
     void Alert(Vector3 source);

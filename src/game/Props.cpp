@@ -1,4 +1,5 @@
 #include "game/Props.h"
+#include "game/WorldArt.h"
 #include "raymath.h"
 #include "rlgl.h"
 #include <cmath>
@@ -23,7 +24,7 @@ static Color Shade(Color c, float k) {
 // Blocks side by side along X that together fill a w x d x h box, so what
 // stops a bullet is also what the player sees.
 static void DrawBlockRow(Vector3 floorPos, float w, float d, float h, float blockLen,
-                         float maxTurn, Color base, unsigned int seed) {
+                         float maxTurn, WorldArt::Tex tex, Color base, unsigned int seed) {
     int   n    = (int)fmaxf(2.f, w / blockLen + 0.5f);
     float step = w / n;
     for (int i = 0; i < n; i++) {
@@ -33,9 +34,8 @@ static void DrawBlockRow(Vector3 floorPos, float w, float d, float h, float bloc
         rlTranslatef(floorPos.x - w * 0.5f + (i + 0.5f) * step, floorPos.y + bh * 0.5f - 0.1f, floorPos.z);
         rlRotatef((Hash01(seed, i * 6 + 102) - 0.5f) * 2.f * maxTurn, 0.f, 1.f, 0.f);
         rlRotatef((Hash01(seed, i * 6 + 103) - 0.5f) * maxTurn, 0.f, 0.f, 1.f);
-        DrawCube({ 0.f, 0.f, 0.f }, step * 1.06f, bh + 0.2f, bd,
-                 Shade(base, 0.82f + 0.3f * Hash01(seed, i * 6 + 104)));
-        DrawCubeWires({ 0.f, 0.f, 0.f }, step * 1.06f, bh + 0.2f, bd, { 40, 38, 34, 90 });
+        WorldArt::DrawBox({ 0.f, 0.f, 0.f }, { step * 1.06f, bh + 0.2f, bd }, tex, 1.9f,
+                          Shade(base, 0.82f + 0.3f * Hash01(seed, i * 6 + 104)));
         rlPopMatrix();
     }
 }
@@ -219,8 +219,7 @@ void DrawChevron(Vector3 pos, float yawDeg, float scale, Color patchColor) {
 }
 
 void DrawRockCluster(Vector3 floorPos, float w, float d, float h, unsigned int seed) {
-    Color rockBase = { 96, 92, 84, 255 };
-    DrawBlockRow(floorPos, w, d, h, 1.1f, 9.f, rockBase, seed);
+    DrawBlockRow(floorPos, w, d, h, 1.1f, 9.f, WorldArt::Tex::ROCK, { 205, 202, 196, 255 }, seed);
 
     // Loose stones around the foot of it.
     h *= 0.45f;
@@ -235,16 +234,12 @@ void DrawRockCluster(Vector3 floorPos, float w, float d, float h, unsigned int s
         float tiltY = Hash01(seed, i * 7 + 1) * 360.f;
         float tiltX = (Hash01(seed, i * 7 + 2) - 0.5f) * 18.f;
         float shade = 0.75f + Hash01(seed, i * 7 + 3) * 0.35f;
-        Color c = { (unsigned char)Clamp(rockBase.r * shade, 0.f, 255.f),
-                    (unsigned char)Clamp(rockBase.g * shade, 0.f, 255.f),
-                    (unsigned char)Clamp(rockBase.b * shade, 0.f, 255.f), 255 };
 
         rlPushMatrix();
         rlTranslatef(floorPos.x + rx, floorPos.y + bh * 0.5f, floorPos.z + rz);
         rlRotatef(tiltY, 0.f, 1.f, 0.f);
         rlRotatef(tiltX, 1.f, 0.f, 0.f);
-        DrawCube({ 0.f, 0.f, 0.f }, bw, bh, bd, c);
-        DrawCubeWires({ 0.f, 0.f, 0.f }, bw, bh, bd, { 40, 38, 34, 90 });
+        WorldArt::DrawBox({ 0.f, 0.f, 0.f }, { bw, bh, bd }, WorldArt::Tex::ROCK, 1.6f, Shade({ 205, 205, 205, 255 }, shade));
         rlPopMatrix();
     }
 }
@@ -285,8 +280,7 @@ void DrawSandbagWall(Vector3 floorPos, float w, float d, float h, float yawDeg, 
 }
 
 void DrawRubblePile(Vector3 floorPos, float w, float d, float h, unsigned int seed) {
-    Color concrete = { 118, 114, 106, 255 };
-    DrawBlockRow(floorPos, w, d, h, 0.8f, 5.f, Shade(concrete, 0.82f), seed);
+    DrawBlockRow(floorPos, w, d, h, 0.8f, 5.f, WorldArt::Tex::PLASTER, { 196, 190, 180, 255 }, seed);
 
     const int n = 6;
     for (int i = 0; i < n; i++) {
@@ -300,22 +294,18 @@ void DrawRubblePile(Vector3 floorPos, float w, float d, float h, unsigned int se
         float tiltX  = (Hash01(seed, i * 9 + 3) - 0.5f) * 30.f;
         float rotY   = Hash01(seed, i * 9 + 4) * 360.f;
         float shade  = 0.8f + Hash01(seed, i * 9 + 5) * 0.3f;
-        Color c = { (unsigned char)Clamp(concrete.r * shade, 0.f, 255.f),
-                    (unsigned char)Clamp(concrete.g * shade, 0.f, 255.f),
-                    (unsigned char)Clamp(concrete.b * shade, 0.f, 255.f), 255 };
 
         rlPushMatrix();
         rlTranslatef(floorPos.x + rx, floorPos.y + by + slabT * 0.5f, floorPos.z + rz);
         rlRotatef(rotY, 0.f, 1.f, 0.f);
         rlRotatef(tiltX, 1.f, 0.f, 0.f);
         rlRotatef(tiltZ, 0.f, 0.f, 1.f);
-        DrawCube({ 0.f, 0.f, 0.f }, slabW, slabT, slabD, c);
+        WorldArt::DrawBox({ 0.f, 0.f, 0.f }, { slabW, slabT, slabD }, WorldArt::Tex::PLASTER, 2.f, Shade({ 220, 214, 204, 255 }, shade));
         rlPopMatrix();
     }
 }
 
 void DrawRuinWall(Vector3 floorPos, float w, float d, float h, unsigned int seed) {
-    const Color plaster = { 168, 156, 132, 255 };
     const Color stone   = { 116, 104, 86, 255 };
     const Color crack   = { 58, 52, 44, 255 };
 
@@ -326,16 +316,17 @@ void DrawRuinWall(Vector3 floorPos, float w, float d, float h, unsigned int seed
     rlTranslatef(floorPos.x, floorPos.y, floorPos.z);
     if (!alongX) rlRotatef(90.f, 0.f, 1.f, 0.f);
 
-    DrawCube({ 0.f, h * 0.5f, 0.f }, len, h, thick, plaster);
-    DrawCube({ 0.f, 0.2f, 0.f }, len + 0.04f, 0.5f, thick + 0.06f, stone);   // footing
+    using WorldArt::Tex;
+    WorldArt::DrawBox({ 0.f, h * 0.5f, 0.f }, { len, h, thick }, Tex::PLASTER, 2.4f, { 255, 246, 226, 255 });
+    WorldArt::DrawBox({ 0.f, 0.2f, 0.f }, { len + 0.04f, 0.5f, thick + 0.06f }, Tex::ROCK, 1.6f);   // footing
 
     // Ragged top: bare masonry broken off at different heights.
     int   n    = (int)(len / 0.5f);
     float step = len / n;
     for (int i = 0; i < n; i++) {
         float t = 0.06f + 0.5f * Hash01(seed, i + 10) * Hash01(seed, i / 3 + 60);
-        DrawCube({ -len * 0.5f + (i + 0.5f) * step, h + t * 0.5f, 0.f }, step, t, thick * 0.9f,
-                 Shade(stone, 0.85f + 0.3f * Hash01(seed, i + 30)));
+        WorldArt::DrawBox({ -len * 0.5f + (i + 0.5f) * step, h + t * 0.5f, 0.f }, { step, t, thick * 0.9f }, Tex::ROCK, 1.2f,
+                          Shade({ 215, 208, 196, 255 }, 0.85f + 0.3f * Hash01(seed, i + 30)));
     }
 
     // Both faces: patches of fallen plaster, then a crack zigzagging down.

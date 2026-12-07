@@ -11,7 +11,7 @@ public:
     void EnemyShot(Vector3 from, Vector3 to);
     void Impact(Vector3 point, Vector3 normal);
     void Update(float dt);
-    void Draw() const;   // inside BeginMode3D
+    void Draw(const Camera3D& cam) const;   // inside BeginMode3D
 
 private:
     struct Tracer { Vector3 from, dir; float length, age; };

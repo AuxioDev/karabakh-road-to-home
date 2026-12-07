@@ -12,6 +12,7 @@
 #include "game/Hud.h"
 #include "game/Cutscene.h"
 #include "game/Particles.h"
+#include "game/ViewModel.h"
 #include <vector>
 #include <string>
 
@@ -22,6 +23,7 @@ public:
 
     void Open();        // call each time the PLAYING state is entered
     void OpenBattle();  // dev launch (--stage battle): straight into gameplay
+    void OpenScene(const std::string& sceneId, float time);   // dev launch: one cutscene
     void Update(float dt);
     void Draw();
 
@@ -114,6 +116,7 @@ private:
     Player             player;
     Level              level;
     Weapon             weapon;
+    ViewModel          viewModel;
     std::vector<Enemy> enemies;
     CombatFx           combatFx;
     Hud                hud;
@@ -172,55 +175,7 @@ private:
     bool debugMenuOpen     = false;
     bool debugCutsceneMode = false;
 
-    // Shared soldier model rendered for all enemies.
-    // Replace Soldier.fbx with Soldier.glb (GLTF) for Raylib to load it.
-    Model soldierModel;
-    bool  soldierLoaded = false;
-
-    // Act III's real M939 cargo truck (data/models/M939Truck.glb — J-Toastie,
-    // poly.pizza, CC-BY 3.0, see CreditsScreen) — drawn as an exterior
-    // establishing shot before act3_truck's existing interior box-bed set
-    // (see DrawCutscene's establishing-shot window on that scene).
-    Model m939Truck      = {};
-    bool  m939TruckLoaded = false;
-
-    // GPU-skinned walk animation for enemies (avoids the CPU-skinning memory
-    // corruption seen with these ripped GLBs). One shared model → one shared
-    // pose, advanced each frame so patrolling enemies visibly walk.
-    Shader          soldierSkin      = {};
-    bool            soldierSkinOk    = false;
-    ModelAnimation* soldierAnims     = nullptr;
-    int             soldierAnimCount = 0;
-    int             soldierWalkClip  = -1;
-    float           soldierAnimTimer = 0.f;
-    int             soldierAnimFrame = 0;
-
-    // Real UniSexGuy diffuse textures (same offline BC7-DDS-to-PNG conversion
-    // as the AK's — see Weapon.cpp — sourced from the Hell2025 rip this rig
-    // came from). One texture per body-part material group; see LoadAssets-
-    // style wiring in the constructor for the material-index -> slot mapping.
-    Texture2D soldierTextures[5]      = {};
-    bool      soldierTexturesLoaded   = false;
-
-    // Civilian rig (data/models/downloaded/ClothedSoldier_JToastie.glb) —
-    // stands in for Mother/Leyla in Act I/II/V's interior/boulevard/reunion
-    // cutscenes (see CutsceneActor::civilian) so they don't read as soldiers.
-    // Unlike soldierModel, its materials use flat baseColorFactor values
-    // (jacket/vest/pants/skin all different colours, no textures at all), so
-    // it's drawn with its own per-mesh material colour rather than the tint-
-    // override scheme Enemy::DrawWithModel uses for the shared military rig.
-    // Its single "mixamo.com" clip is an idle loop (~6.9s), not a walk cycle
-    // — GPU-skinned via its own shader instance so actors stand in that idle
-    // pose instead of the raw (T-pose) bind pose.
-    Model  civilianModel     = {};
-    bool   civilianLoaded    = false;
-    Shader civilianSkin      = {};
-    bool   civilianSkinOk    = false;
-    ModelAnimation* civilianAnims     = nullptr;
-    int             civilianAnimCount = 0;
-    float           civilianAnimTimer = 0.f;
-    int             civilianAnimFrame = 0;
-
+    float       devTime = 0.f;   // seconds of gameplay, for the timed dev flags
     bool        returnToMenu = false;
     bool        paused       = false;
     bool        dead         = false;

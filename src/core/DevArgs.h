@@ -4,11 +4,17 @@
 // Developer launch flags (see docs/production/01-programming.md, PRG-01):
 //   --windowed WxH        windowed instead of fullscreen
 //   --stage battle        skip menu and cutscenes, start in gameplay
+//   --stage <scene id>    play one cutscene (act1_kitchen, ...)
+//   --scene-time <sec>    start that cutscene this far in
 //   --seed N              seed for GetRandomValue
 //   --shot <frame> <png>  save that frame (counted from the first drawn one)
 //   --quit-after <sec>    exit by itself
 //   --view x,z,yaw,pitch  player start position/look for --stage battle
 //   --autofire            hold the trigger (for --shot runs)
+//   --ads                 hold aim
+//   --reload-at <sec>     reload / kill every enemy this long into the battle
+//   --kill-at <sec>
+//   --bench               no frame cap; prints the average frame time at exit
 //   --selftest            headless checks, no window; exit code 1 on failure
 // Any flag disables writing data/save.dat and data/config.ini.
 namespace DevArgs {
@@ -27,6 +33,11 @@ namespace DevArgs {
         bool        hasView   = false;
         float       viewX = 0.f, viewZ = 0.f, viewYaw = 180.f, viewPitch = 0.f;
         bool        autofire  = false;
+        bool        ads       = false;
+        bool        bench     = false;
+        float       sceneTime = 0.f;
+        float       reloadAt  = -1.f;    // -1 = never
+        float       killAt    = -1.f;
 
         // Unattended screenshot run: no cursor capture, no player input.
         bool Unattended() const { return shotFrame >= 0; }

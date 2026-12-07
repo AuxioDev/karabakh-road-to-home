@@ -1,6 +1,8 @@
 #include "game/Game.h"
 #include "core/DevArgs.h"
+#include "game/CharacterModel.h"
 #include "game/Props.h"
+#include "game/WorldArt.h"
 #include "core/Audio.h"
 #include "raymath.h"
 #include <cmath>
@@ -94,208 +96,22 @@ Game::Game(int screenW, int screenH, GameConfig* cfg)
     cutsceneRT   = LoadRenderTexture(W, H);
     cutsceneRTOk = (cutsceneRT.id != 0);
 
-    if (FileExists("data/models/Soldier.glb")) {
-        soldierModel  = LoadModel("data/models/Soldier.glb");
-        soldierLoaded = (soldierModel.meshCount > 0);
-    }
-
-    if (FileExists("data/models/M939Truck.glb")) {
-        m939Truck      = LoadModel("data/models/M939Truck.glb");
-        m939TruckLoaded = (m939Truck.meshCount > 0);
-    }
-
-    if (soldierLoaded) {
-        // GPU skinning so enemies can walk without the CPU-skinning memory
-        // corruption these ripped GLBs cause. Bind the skinning shader to every
-        // material and force a default white texture (the GLB's textures are
-        // missing); per-enemy tint is supplied via DrawModelEx.
-        soldierSkin   = LoadShader("data/shaders/skinning.vs", "data/shaders/skinning.fs");
-        soldierSkinOk = IsShaderValid(soldierSkin);
-        if (soldierSkinOk) {
-            soldierSkin.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(soldierSkin, "boneMatrices");
-            for (int i = 0; i < soldierModel.materialCount; i++)
-                soldierModel.materials[i].shader = soldierSkin;
-
-            // Real diffuse textures, extracted from the Hell2025 source project this
-            // rig was ripped from (res/textures/compressed/UniSexGuy*.dds, BC7 —
-            // decoded to PNG offline with Pillow, same idea as the AK's texconv pass
-            // in Weapon.cpp, just a different decoder since these use DX10 BC7 too).
-            static const char* kSoldierTexPaths[5] = {
-                "data/models/textures/Soldier_Body_ALB.png",
-                "data/models/textures/Soldier_Head_ALB.png",
-                "data/models/textures/Soldier_Jeans_ALB.png",
-                "data/models/textures/Soldier_Eyes_ALB.png",
-                "data/models/textures/Soldier_Lashes_ALB.png",
-            };
-            soldierTexturesLoaded = true;
-            for (int i = 0; i < 5; i++) {
-                if (!FileExists(kSoldierTexPaths[i])) { soldierTexturesLoaded = false; continue; }
-                soldierTextures[i] = LoadTexture(kSoldierTexPaths[i]);
-                if (!IsTextureValid(soldierTextures[i])) soldierTexturesLoaded = false;
-            }
-            if (!soldierTexturesLoaded)
-                TraceLog(LOG_WARNING, "SOLDIER: textures missing/invalid, falling back to flat colors");
-
-            // Runtime material index -> soldierTextures[] slot; -1 = flat-color
-            // fallback. NOTE: these indices are the glTF file's own material
-            // order (0 default/Glock, 1 DefaultMaterial, 2 Skin_Body, ... 12
-            // Lower_Teeth — confirmed by parsing Soldier.glb's JSON chunk)
-            // shifted by +1, because raylib's glTF loader prepends its own
-            // synthetic default material at index 0 (confirmed empirically:
-            // soldier_debug.txt dump showed materialCount=14 not 13, and the
-            // Glock mesh — file material 0 — landing on runtime material 1).
-            // Materials 1/2 are the bundled weapon submeshes (Glock body +
-            // its internals/Knife/Shotgun sharing this rig's skeleton) —
-            // Enemy::DrawWithModel skips those meshes outright, so their
-            // mapping here is moot, but kept -1 for safety if that changes.
-            static const int kMatToTexNum[14] = {
-                -1,       // 0 raylib's own synthetic default (unused by any mesh)
-                -1, -1,   // 1 default (Glock), 2 DefaultMaterial (other weapon parts)
-                 0,       // 3 Skin_Body
-                 1,       // 4 Skin_Head
-                 4,       // 5 Eyelash
-                -1,       // 6 Fingernail
-                -1,       // 7 Toenail
-                 3,       // 8 Eye
-                 3,       // 9 Cornea (reuse eye texture)
-                -1,       // 10 Tongue
-                 2,       // 11 Biker_Jeans
-                -1,       // 12 Upper_Teeth
-                -1,       // 13 Lower_Teeth
-            };
-            static const Color kMatFallback[14] = {
-                WHITE,                                           // 0 unused
-                { 60, 62, 58, 255 }, { 60, 62, 58, 255 },        // weapon parts (filtered out anyway)
-                WHITE, WHITE,                                    // body / head (textured)
-                WHITE,                                           // eyelash (textured)
-                { 200, 170, 140, 255 }, { 200, 170, 140, 255 },  // finger/toe nails
-                WHITE, WHITE,                                    // eye / cornea (textured)
-                { 170, 70, 70, 255 },                            // tongue
-                WHITE,                                           // jeans (textured)
-                { 235, 230, 210, 255 }, { 235, 230, 210, 255 },  // upper/lower teeth
-            };
-            for (int i = 0; i < soldierModel.materialCount && i < 14; i++) {
-                int texNum = soldierTexturesLoaded ? kMatToTexNum[i] : -1;
-                if (texNum >= 0) {
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture = soldierTextures[texNum];
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color   = WHITE;
-                } else {
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture.id = rlGetTextureIdDefault();
-                    soldierModel.materials[i].maps[MATERIAL_MAP_DIFFUSE].color     = kMatFallback[i];
-                }
-            }
-        }
-
-        // Soldier.glb's own embedded "Scene" clip is static — every bone
-        // (root through fingertips) holds an identical transform on every
-        // frame, so playing it just holds the T-pose/bind pose forever (this
-        // is why enemies/cutscene actors never visibly animated). Real
-        // per-frame motion instead comes from data/models/Soldier_Walk.glb:
-        // Hell2025's res/animations/UnisexGuy_AKS74U_Walk.fbx (a genuine,
-        // separately-authored walk cycle for this same rig) has its keyframes
-        // intact but — being an animation-only export with no mesh — assimp's
-        // glTF exporter never wrote a "skins" array for it, which raylib's
-        // loader requires to resolve animation bones (LoadModelAnimations
-        // silently returns 0 clips without one). Fixed by grafting that FBX's
-        // aiAnimation onto Soldier.fbx's own mesh+skin before re-exporting
-        // (see scratchpad fbxmerge.cpp — not part of the build, offline tool
-        // only), which gives assimp a skinned mesh to hang the skin on.
-        // Falls back to the (static) embedded clip if the file is missing.
-        const char* animPath = FileExists("data/models/Soldier_Walk.glb")
-                              ? "data/models/Soldier_Walk.glb"
-                              : "data/models/Soldier.glb";
-        soldierAnims = LoadModelAnimations(animPath, &soldierAnimCount);
-        for (int i = 0; i < soldierAnimCount; i++) {
-            if (IsModelAnimationValid(soldierModel, soldierAnims[i])) {
-                soldierWalkClip = i;   // first valid clip = walk cycle
-                break;
-            }
-        }
-    }
-
-    if (FileExists("data/models/downloaded/ClothedSoldier_JToastie.glb")) {
-        civilianModel  = LoadModel("data/models/downloaded/ClothedSoldier_JToastie.glb");
-        civilianLoaded = (civilianModel.meshCount > 0);
-    }
-    if (civilianLoaded) {
-        // GPU-skinning this rig via its own animation clip (UpdateModelAnimation-
-        // Bones + civilianAnims, as originally wired here) is broken — confirmed
-        // by live in-game screenshot (2026-09-09 session) plus an isolated
-        // offscreen render: every posed frame collapses arms/legs into a
-        // mangled column with the head flipped underneath, not a standing
-        // idle. Not this project's skinning shader (Soldier.glb GPU-skins and
-        // walks fine through the identical shader) — something about this
-        // asset's own joint/weight export. civilianAnims/civilianAnimCount
-        // are deliberately never loaded now.
-        //
-        // Bind pose alone (shader unassigned) is fully and correctly
-        // textured — balaclava, jacket, vest, pants, boots all read fine —
-        // but is a static T-pose (arms straight out), which reads as
-        // obviously broken on screen (confirmed live, 2026-09-09 follow-up).
-        // Fix: hand-rolled forward kinematics for JUST the two arm chains —
-        // a rigid rotation about each shoulder joint, carrying the whole
-        // straight bind-pose arm down to the character's side (elbow/wrist/
-        // fingers keep their bind-pose "dead straight" relative angles, so
-        // this is one rotation per arm, not a full IK solve). Found
-        // empirically (tools/preview_pose.cpp, not part of the build — see
-        // plan doc 6.4c) since there was no working animation to start from.
-        // Everything else (torso/legs/head) stays untouched at identity, so
-        // there's no risk of the whole-body corruption the real clip caused.
-        civilianSkin   = LoadShader("data/shaders/skinning.vs", "data/shaders/skinning.fs");
-        civilianSkinOk = IsShaderValid(civilianSkin);
-        if (civilianSkinOk) {
-            civilianSkin.locs[SHADER_LOC_BONE_MATRICES] = GetShaderLocation(civilianSkin, "boneMatrices");
-            for (int i = 0; i < civilianModel.materialCount; i++)
-                civilianModel.materials[i].shader = civilianSkin;
-
-            // Bone indices from a one-time dump of this exact GLB's skeleton
-            // (mixamorig: naming) — won't survive re-exporting/replacing the
-            // model. Right arm points -X and left arm +X in bind pose; both
-            // rotate 90 deg about Z (about their own shoulder joint) to end
-            // up pointing -Y (straight down).
-            static const int kRightArmBones[] = { 7, 8, 9, 10, 25, 26, 27, 28, 29, 30, 31, 32 };
-            static const int kLeftArmBones[]  = { 16, 17, 18, 22, 23, 33, 34, 35, 36, 37, 38, 39 };
-            Vector3 rightPivot = civilianModel.bindPose[7].translation;
-            Vector3 leftPivot  = civilianModel.bindPose[16].translation;
-            Matrix rightM = MatrixMultiply(MatrixMultiply(
-                MatrixTranslate(-rightPivot.x, -rightPivot.y, -rightPivot.z),
-                MatrixRotateZ(DEG2RAD * 90.f)),
-                MatrixTranslate(rightPivot.x, rightPivot.y, rightPivot.z));
-            Matrix leftM = MatrixMultiply(MatrixMultiply(
-                MatrixTranslate(-leftPivot.x, -leftPivot.y, -leftPivot.z),
-                MatrixRotateZ(DEG2RAD * -90.f)),
-                MatrixTranslate(leftPivot.x, leftPivot.y, leftPivot.z));
-
-            for (int mi = 0; mi < civilianModel.meshCount; mi++) {
-                Mesh& mesh = civilianModel.meshes[mi];
-                if (!mesh.boneMatrices) continue;
-                for (int b = 0; b < mesh.boneCount; b++) mesh.boneMatrices[b] = MatrixIdentity();
-                for (int b : kRightArmBones) if (b < mesh.boneCount) mesh.boneMatrices[b] = rightM;
-                for (int b : kLeftArmBones)  if (b < mesh.boneCount) mesh.boneMatrices[b] = leftM;
-            }
-        }
-    }
-
-    weapon.LoadAssets();
+    WorldArt::Load();
+    Characters::Load();
+    viewModel.Load();
     level.LoadTestLevel();
 }
 
 Game::~Game() {
     if (fontLoaded)   UnloadFont(warFont);
     if (azFontLoaded) UnloadFont(azFont);
-    if (soldierAnims)  UnloadModelAnimations(soldierAnims, soldierAnimCount);
-    if (soldierSkinOk) UnloadShader(soldierSkin);
-    if (soldierTexturesLoaded) for (Texture2D& t : soldierTextures) UnloadTexture(t);
-    if (soldierLoaded)   UnloadModel(soldierModel);
-    if (civilianAnims)   UnloadModelAnimations(civilianAnims, civilianAnimCount);
-    if (civilianSkinOk)  UnloadShader(civilianSkin);
-    if (civilianLoaded)  UnloadModel(civilianModel);
-    if (m939TruckLoaded) UnloadModel(m939Truck);
     if (concussionShaderOk) UnloadShader(concussionShader);
     if (dofShaderOk)        UnloadShader(dofShader);
     if (gradeShaderOk)      UnloadShader(gradeShader);
     if (cutsceneRTOk)       UnloadRenderTexture(cutsceneRT);
-    weapon.UnloadAssets();
+    viewModel.Unload();
+    Characters::Unload();
+    WorldArt::Unload();
 }
 
 namespace {
@@ -441,6 +257,15 @@ void Game::OpenBattle() {
                     dev.viewYaw, level.Extent());
         player.pitch = dev.viewPitch;
     }
+}
+
+void Game::OpenScene(const std::string& sceneId, float time) {
+    Open();
+    cutscene.Load(sceneId, level.playerSpawn.position, level.playerSpawn.yawDeg);
+    cutscene.Start();
+    if (!cutscene.IsActive()) TraceLog(LOG_WARNING, "DEV: unknown scene %s", sceneId.c_str());
+    while (cutscene.IsActive() && cutscene.Time() < time) cutscene.Update(1.f / 60.f);
+    debugCutsceneMode = true;
 }
 
 void Game::CaptureCursor() {
@@ -596,6 +421,7 @@ void Game::UpdateEnemies(float dt) {
 
     std::vector<Combat::EnemyShot> shots;
     float damage = Combat::UpdateEnemies(dt, target, level, enemies, shots);
+    for (auto& e : enemies) Characters::UpdateEnemy(e, dt);
     for (const auto& s : shots) {
         combatFx.EnemyShot(s.from, s.to);
         Audio::PlaySfxAt("enemy_shot", 3, s.from, 12.f, 0.6f);
@@ -681,33 +507,6 @@ void Game::Update(float dt) {
 
     fadeAlpha = Clamp(fadeAlpha + dt * 3.f, 0.f, 1.f);
 
-    // Advance the shared soldier pose (walk cycle) unconditionally — both
-    // patrolling enemies and any cutscene actor below draw with this same
-    // shared-bone Soldier.glb instance, so it must stay posed even while
-    // gameplay itself is frozen for a cutscene.
-    if (soldierSkinOk && soldierWalkClip >= 0) {
-        soldierAnimTimer += dt;
-        if (soldierAnimTimer >= 1.f / 30.f) {
-            soldierAnimTimer -= 1.f / 30.f;
-            ModelAnimation& a = soldierAnims[soldierWalkClip];
-            soldierAnimFrame  = (soldierAnimFrame + 1) % a.frameCount;
-            UpdateModelAnimationBones(soldierModel, a, soldierAnimFrame);
-        }
-    }
-
-    // Same idea for the civilian rig's idle loop (Mother/Leyla) — shared
-    // bone pose, so it must keep advancing even while a cutscene has
-    // gameplay itself frozen.
-    if (civilianSkinOk && civilianAnimCount > 0) {
-        civilianAnimTimer += dt;
-        if (civilianAnimTimer >= 1.f / 30.f) {
-            civilianAnimTimer -= 1.f / 30.f;
-            ModelAnimation& a = civilianAnims[0];
-            civilianAnimFrame  = (civilianAnimFrame + 1) % a.frameCount;
-            UpdateModelAnimationBones(civilianModel, a, civilianAnimFrame);
-        }
-    }
-
     if (cutscene.IsActive()) {
         cutscene.Update(dt);
 
@@ -782,7 +581,14 @@ void Game::Update(float dt) {
 
     // Unattended screenshot runs ignore whatever the mouse is doing.
     PlayerInput in;
-    if (!DevArgs::Get().Unattended()) in = PlayerInput::Read(*config);
+    const DevArgs::Args& dev = DevArgs::Get();
+    if (!dev.Unattended()) in = PlayerInput::Read(*config);
+    in.ads = in.ads || dev.ads;
+
+    auto due = [&](float at) { return at >= 0.f && devTime < at && devTime + dt >= at; };
+    if (due(dev.reloadAt)) { weapon.ammo = fminf(weapon.ammo, 10); weapon.StartReload(); }
+    if (due(dev.killAt)) for (auto& e : enemies) e.TakeDamage(1000.f);
+    devTime += dt;
 
     player.Update(dt, *config, in, level.Colliders(),
                   [this](float x, float z) { return level.HeightAt(x, z); });
@@ -811,7 +617,7 @@ void Game::Update(float dt) {
 void Game::Draw() {
     BeginDrawing();
     ClearBackground({ 44, 50, 60, 255 });
-    // Cheap sky: a vertical gradient instead of one flat fill reads as an
+    // Behind a missing sky texture: a vertical gradient instead of one flat fill reads as an
     // overcast sky with real depth (darker zenith, hazy pale horizon) rather
     // than a solid-colour backdrop — costs one fullscreen quad.
     DrawRectangleGradientV(0, 0, W, H, { 40, 46, 58, 255 }, { 152, 150, 138, 255 });
@@ -843,34 +649,21 @@ void Game::Draw() {
     worldCam.fovy      = Lerp(75.f, 55.f, player.adsAmount);
 
     BeginMode3D(worldCam);
+        WorldArt::SetLight({ 1.f, 1.f, 1.f });
+        WorldArt::DrawSky(worldCam);
         level.Draw();
-        for (const auto& e : enemies) {
-            if (soldierLoaded) e.DrawWithModel(soldierModel);
-            else               e.Draw();
-        }
-        combatFx.Draw();
+        for (const auto& e : enemies) Characters::DrawEnemy(e);
+        combatFx.Draw(worldCam);
     EndMode3D();
 
-    // ── Viewmodel pass (depth-test disabled so weapon is always on top) ──────
-    // Self-occlusion between the weapon's own overlapping meshes (receiver/mag/
-    // stock etc.) is handled by draw ORDER instead (Weapon::DrawViewModel sorts
-    // its meshes back-to-front each frame) rather than the depth buffer — a
-    // real depth-only clear isn't reachable from here without pulling in raw
-    // GL headers, which clash with raylib.h's own symbol names (Rectangle,
-    // CloseWindow, ShowCursor, ...) on Windows.
+    // ── Viewmodel pass ───────────────────────────────────────────────────────
     rlDrawRenderBatchActive();   // flush world geometry before changing GL state
 
     Camera3D vmCam = player.camera;
-    vmCam.fovy     = 70.f;      // fixed viewmodel FOV, independent of ADS zoom
+    vmCam.fovy     = ViewModel::Fov(player.adsAmount);
     BeginMode3D(vmCam);
-        // BeginMode3D re-enables depth testing internally, so disable it *here*
-        // (after the Begin) to keep the weapon from being occluded by the world.
-        rlDisableDepthTest();
-        // The view-model orientation basis is left-handed (mirror), which would
-        // otherwise cull every front face — disable backface culling for it.
         rlDisableBackfaceCulling();
-        weapon.DrawViewModel(player.camera.position, player.ViewYaw(), player.ViewPitch(),
-                             player.adsAmount, player.bobOffset);
+        viewModel.Draw(weapon, player.camera, player.adsAmount, player.bobOffset);
         rlDrawRenderBatchActive();
         rlEnableBackfaceCulling();
     EndMode3D();
@@ -1089,6 +882,16 @@ Game::SceneGrade Game::GetGradeForScene(const std::string& sceneId) {
     return { { 1.f, 1.f, 1.f }, 1.f };
 }
 
+// Brightness and colour of the light on the set.
+static Vector3 SceneLight(const std::string& scene) {
+    if (scene == "act1_kitchen")    return { 1.00f, 0.92f, 0.82f };
+    if (scene == "act2_livingroom") return { 0.85f, 0.74f, 0.60f };
+    if (scene == "act2_boulevard")  return { 0.50f, 0.56f, 0.70f };
+    if (scene == "act3_truck")      return { 0.42f, 0.45f, 0.54f };
+    if (scene == "act4_hospital")   return { 0.90f, 0.76f, 0.70f };
+    return { 1.f, 1.f, 1.f };
+}
+
 void Game::DrawCutscene() {
     Camera3D cam = cutscene.GetCamera();
     const std::string& scene = cutscene.SceneId();
@@ -1125,56 +928,30 @@ void Game::DrawCutscene() {
         // composited below instead of showing this scene's own backdrop.
         ClearBackground({ 44, 50, 60, 255 });
     }
+    Vector3 light = SceneLight(scene);
+    WorldArt::SetLight(light);
+    ClearBackground({ (unsigned char)(140 * light.x), (unsigned char)(142 * light.y), (unsigned char)(144 * light.z), 255 });
 
     BeginMode3D(cam);
         if (truckEstablishing) {
-            if (m939TruckLoaded) DrawModel(m939Truck, cutscene.Origin(), 1.f, WHITE);
+            Vector3 o = cutscene.Origin();
+            WorldArt::BeginProps();
+            DrawCube({ o.x, o.y - 0.05f, o.z }, 400.f, 0.1f, 400.f, { 92, 84, 66, 255 });
+            WorldArt::EndProps();
+            WorldArt::DrawProp(WorldArt::Prop::TRUCK, o, 180.f);
         } else if (indoor) {
+            if (scene == "act5_reunion") WorldArt::DrawSky(cam);
+            WorldArt::BeginProps();
             DrawIndoorSet(scene, cutscene.Origin(), cutscene.OriginYaw());
+            WorldArt::EndProps();
         } else {
+            WorldArt::DrawSky(cam);
             level.Draw();
         }
-        // Actors reuse Enemy::DrawWithModel purely for its posing/mesh-
-        // filtering logic (skip the bundled weapon submeshes, apply the
-        // shared skinned Soldier.glb) — this isn't a real Enemy, just a
-        // convenient way to draw the same rig. dead actors (Toğrul's body)
-        // reuse the DEAD pose fully settled (see Enemy::kDeathFallTime);
-        // everyone else stands in a neutral (PATROL) pose, tinted per
-        // character (see Cutscene.cpp) since there's only the one rig.
-        // Skipped during the truck's exterior establishing shot — Toğrul/
-        // Vasif haven't been cut to yet, and their positions are authored
-        // relative to the interior box set, not this wide exterior framing.
-        if (soldierLoaded && !truckEstablishing) {
-            for (const auto& a : cutscene.Actors()) {
-                // Civilian actors (Mother/Leyla) draw with their own rig and
-                // its own per-part material colours — not Enemy::DrawWithModel,
-                // which always forces a flat tint over every mesh (fine for
-                // the textured military rig, but would wash this one's
-                // jacket/vest/pants palette into a single flat colour).
-                if (a.civilian && civilianLoaded) {
-                    Matrix matRot    = MatrixRotate({ 0.f, 1.f, 0.f }, (a.yawDeg + 180.f) * DEG2RAD);
-                    Matrix matTrans  = MatrixTranslate(a.position.x, a.position.y, a.position.z);
-                    Matrix transform = MatrixMultiply(civilianModel.transform, MatrixMultiply(matRot, matTrans));
-                    for (int i = 0; i < civilianModel.meshCount; i++) {
-                        int mat = civilianModel.meshMaterial[i];
-                        DrawMesh(civilianModel.meshes[i], civilianModel.materials[mat], transform);
-                    }
-                    continue;
-                }
-                Enemy actor;
-                actor.position = a.position;
-                actor.yaw      = a.yawDeg + 180.f;   // scene yaws were authored with the model reversed
-                if (a.dead) {
-                    actor.state      = EnemyState::DEAD;
-                    actor.yaw        = 0.f;   // the body's framing was authored unrotated
-                    actor.deathTimer = Enemy::kDeathFallTime;
-                } else {
-                    actor.state = EnemyState::PATROL;
-                }
-                bool hasTint = (a.tint.r != 255 || a.tint.g != 255 || a.tint.b != 255 || a.tint.a != 255);
-                actor.DrawWithModel(soldierModel, hasTint ? &a.tint : nullptr);
-            }
-        }
+        // Nobody is in the truck's exterior shot: their places belong to the interior set.
+        if (!truckEstablishing)
+            for (size_t i = 0; i < cutscene.Actors().size(); i++)
+                Characters::DrawActor(scene.c_str(), (int)i, cutscene.Actors()[i], cutscene.Time());
         if (scene == "act1_kitchen")       kitchenSteam.Draw();
         else if (scene == "act2_boulevard") boulevardRain.Draw();
         else if (scene == "togrul_death" && cutscene.Time() >= 11.0f) {

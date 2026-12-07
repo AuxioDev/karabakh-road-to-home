@@ -3,10 +3,6 @@
 #include "raymath.h"
 #include <cmath>
 
-// Scale factor for UniSexGuyScaled.fbx / Soldier.glb.
-// Set to 0.01f if the model was exported in centimetres.
-static constexpr float kSoldierScale = 1.f;
-
 static float Rand(float lo, float hi) {
     return lo + (hi - lo) * (float)GetRandomValue(0, 10000) / 10000.f;
 }
@@ -25,17 +21,21 @@ HitZone Enemy::HitTest(Ray ray, float& distance) const {
     auto  turn = [&](Vector3 v) { return Vector3{ v.x * c - v.z * s, v.y, v.x * s + v.z * c }; };
     Ray   local = { turn(Vector3Subtract(ray.position, position)), turn(ray.direction) };
 
+    const float   lx = fminf(headCenter.x, hipCenter.x), hx = fmaxf(headCenter.x, hipCenter.x);
+    const float   lz = fminf(headCenter.z, hipCenter.z), hz = fmaxf(headCenter.z, hipCenter.z);
+    const float   hip = hipCenter.y, neck = headCenter.y - 0.15f;
     struct Part { HitZone zone; BoundingBox box; };
-    static const Part kParts[] = {
-        { HitZone::HEAD,  { { -0.13f, 1.56f, -0.15f }, {  0.13f, 1.86f, 0.17f } } },
-        { HitZone::TORSO, { { -0.23f, 0.85f, -0.17f }, {  0.23f, 1.56f, 0.20f } } },
-        { HitZone::LIMB,  { { -0.40f, 0.85f, -0.20f }, { -0.23f, 1.50f, 0.35f } } },   // arms
-        { HitZone::LIMB,  { {  0.23f, 0.85f, -0.20f }, {  0.40f, 1.50f, 0.35f } } },
-        { HitZone::LIMB,  { { -0.24f, 0.00f, -0.25f }, {  0.24f, 0.85f, 0.25f } } },   // legs
+    const Part kParts[] = {
+        { HitZone::HEAD,  { { headCenter.x - 0.13f, neck, headCenter.z - 0.16f },
+                            { headCenter.x + 0.13f, headCenter.y + 0.15f, headCenter.z + 0.16f } } },
+        { HitZone::TORSO, { { lx - 0.23f, hip, lz - 0.17f }, { hx + 0.23f, neck, hz + 0.20f } } },
+        { HitZone::LIMB,  { { lx - 0.40f, hip, lz - 0.20f }, { lx - 0.23f, neck, hz + 0.35f } } },   // arms
+        { HitZone::LIMB,  { { hx + 0.23f, hip, lz - 0.20f }, { hx + 0.40f, neck, hz + 0.35f } } },
+        { HitZone::LIMB,  { { -0.24f, 0.00f, -0.25f }, { 0.24f, hip, 0.25f } } },                    // legs
     };
     HitZone best = HitZone::NONE;
     distance = 1e9f;
-    for (const auto& p : kParts) {
+    for (const Part& p : kParts) {
         RayCollision hit = GetRayCollisionBox(local, p.box);
         if (!hit.hit) continue;
         distance = fminf(distance, hit.distance);
@@ -47,8 +47,10 @@ HitZone Enemy::HitTest(Ray ray, float& distance) const {
 }
 
 Vector3 Enemy::Muzzle() const {
-    float yr = DEG2RAD * yaw;
-    return { position.x + sinf(yr) * 0.7f, position.y + 1.35f, position.z + cosf(yr) * 0.7f };
+    // The rifle's tip in the aiming pose, body space.
+    const Vector3 tip = { -0.08f, 1.51f, 0.87f };
+    float yr = DEG2RAD * yaw, c = cosf(yr), s = sinf(yr);
+    return { position.x + tip.x * c + tip.z * s, position.y + tip.y, position.z - tip.x * s + tip.z * c };
 }
 
 // Cheapest test first: distance, view cone, then rays to the head and chest.
@@ -207,7 +209,7 @@ void Enemy::UpdateFire(float dt) {
 void Enemy::Update(float dt, const EnemyTarget& target, const Level& level) {
     shotsFired = 0;
     if (state == EnemyState::DEAD) {
-        deathTimer += dt;   // drives the fall animation in DrawWithModel
+        deathTimer += dt;
         return;
     }
 
@@ -264,11 +266,7 @@ void Enemy::Update(float dt, const EnemyTarget& target, const Level& level) {
 
 void Enemy::Draw() const {
     if (state == EnemyState::DEAD) {
-        // Squash from standing height down to a low disc over kDeathFallTime,
-        // matching the timing of the real model's fall in DrawWithModel.
-        float t = Clamp(deathTimer / kDeathFallTime, 0.f, 1.f);
-        float eased  = 1.f - (1.f - t) * (1.f - t);
-        float height = Lerp(1.55f, 0.30f, eased);
+        float height = Lerp(1.55f, 0.30f, Clamp(deathTimer * 2.f, 0.f, 1.f));
         DrawCylinder({ position.x, position.y + height * 0.5f, position.z },
                      0.35f, 0.35f, height, 8, { 44, 50, 34, 200 });
         return;
@@ -301,55 +299,5 @@ void Enemy::TakeDamage(float dmg) {
         hasToken      = false;
         deathTimer    = 0.f;
         deathFallSign = (GetRandomValue(0, 1) == 0) ? -1.f : 1.f;
-    }
-}
-
-void Enemy::DrawWithModel(const Model& m, const Color* tintOverride) const {
-    Model& model = const_cast<Model&>(m);
-
-    Vector3 drawPos;
-    Matrix  matRot;
-    Color   tint;
-    if (state == EnemyState::DEAD) {
-        // Procedural keel-over (see the field comment in Enemy.h for why this
-        // isn't a bone animation): eases from standing into lying flat over
-        // kDeathFallTime, settling slightly into the ground and fading to the
-        // grey "dead" tint as it goes, rather than snapping there instantly.
-        float t     = Clamp(deathTimer / kDeathFallTime, 0.f, 1.f);
-        float eased = 1.f - (1.f - t) * (1.f - t);   // ease-out, like hitting the ground
-        drawPos = { position.x, position.y + 0.15f * eased, position.z };
-        // Fall in the body's own frame first, then turn it to its yaw.
-        matRot  = MatrixMultiply(MatrixRotate({ deathFallSign, 0.f, 0.f }, eased * 90.f * DEG2RAD),
-                                 MatrixRotate({ 0.f, 1.f, 0.f }, yaw * DEG2RAD));
-        tint    = ColorLerp({ 220, 210, 185, 255 }, { 60, 60, 60, 180 }, eased);
-    } else {
-        // The model faces +Z, which is yaw 0 here: rotate by yaw as is.
-        drawPos = position;
-        matRot  = MatrixRotate({ 0.f, 1.f, 0.f }, yaw * DEG2RAD);
-        tint    = (state == EnemyState::ATTACK) ? Color{ 200, 180, 160, 255 }
-                : (state == EnemyState::ALERT)  ? Color{ 210, 195, 170, 255 }
-                :                                  Color{ 220, 210, 185, 255 };
-    }
-    if (tintOverride) tint = *tintOverride;
-
-    Matrix matScale = MatrixScale(kSoldierScale, kSoldierScale, kSoldierScale);
-    Matrix matTrans = MatrixTranslate(drawPos.x, drawPos.y, drawPos.z);
-    Matrix transform = MatrixMultiply(model.transform,
-                        MatrixMultiply(MatrixMultiply(matScale, matRot), matTrans));
-
-    // Draw mesh-by-mesh (mirrors what DrawModelEx does internally) instead of
-    // one DrawModelEx call, so the weapon submeshes bundled into this rig
-    // (materials 1 "default"/Glock and 2 "DefaultMaterial"/Knife+Shotgun+
-    // Glock-internals — see Soldier.glb's material list) can be skipped: an
-    // NPC isn't necessarily holding every weapon variant baked into the
-    // shared skeleton. Indices are +1 vs. the glTF file's own material order
-    // because raylib's loader prepends its own synthetic default material at
-    // index 0 (confirmed via soldier_debug.txt — see Game.cpp's comment).
-    for (int i = 0; i < model.meshCount; i++) {
-        int mat = model.meshMaterial[i];
-        if (mat == 1 || mat == 2) continue;
-        Material material = model.materials[mat];
-        material.maps[MATERIAL_MAP_DIFFUSE].color = tint;
-        DrawMesh(model.meshes[i], material, transform);
     }
 }

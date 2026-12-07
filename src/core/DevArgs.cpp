@@ -26,8 +26,14 @@ bool Parse(int argc, char** argv) {
                  && args.width > 0 && args.height > 0;
             args.windowed = true;
         } else if (!strcmp(a, "--stage")) {
-            ok = need(1) && !strcmp(argv[++i], "battle");
-            if (ok) args.stage = argv[i];
+            ok = need(1);
+            if (ok) args.stage = argv[++i];
+        } else if (!strcmp(a, "--ads"))   args.ads   = true;
+        else if (!strcmp(a, "--bench"))   args.bench = true;
+        else if (!strcmp(a, "--scene-time") || !strcmp(a, "--reload-at") || !strcmp(a, "--kill-at")) {
+            float& v = a[2] == 's' ? args.sceneTime : a[2] == 'r' ? args.reloadAt : args.killAt;
+            ok = need(1);
+            if (ok) v = (float)atof(argv[++i]);
         } else if (!strcmp(a, "--seed")) {
             ok = need(1);
             if (ok) { args.seed = (unsigned)strtoul(argv[++i], nullptr, 10); args.hasSeed = true; }

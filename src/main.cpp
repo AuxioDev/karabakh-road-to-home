@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
 
     // Don't steal focus from whoever is at the desktop during a screenshot run.
     if (dev.Unattended()) SetConfigFlags(FLAG_WINDOW_UNFOCUSED);
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
+    SetConfigFlags(dev.bench ? FLAG_MSAA_4X_HINT : FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT);
     InitWindow(dev.windowed ? dev.width : 1920, dev.windowed ? dev.height : 1080,
                "Karabakh: The Road Home");
     if (dev.hasSeed) SetRandomSeed(dev.seed);   // after InitWindow, which reseeds from the clock
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
     }
 
     SetExitKey(KEY_NULL);
-    SetTargetFPS(60);
+    SetTargetFPS(dev.bench ? 0 : 60);
 
     {
         // Block scope ensures destructors fire before CloseWindow()
@@ -55,8 +55,12 @@ int main(int argc, char** argv) {
         if (dev.stage == "battle") {
             game.OpenBattle();
             state = GameState::PLAYING;
+        } else if (!dev.stage.empty()) {
+            game.OpenScene(dev.stage, dev.sceneTime);
+            state = GameState::PLAYING;
         }
         const double loopStart = GetTime();
+        long         frames    = 0;
 
         while (!WindowShouldClose() && state != GameState::QUIT) {
             if (dev.quitAfter >= 0.f && GetTime() - loopStart >= dev.quitAfter) break;
@@ -68,6 +72,7 @@ int main(int argc, char** argv) {
             // animation keyed on dt would otherwise jump straight to its end
             // state on frame 1 (menu fade-in, cutscene FadeAlpha, ...).
             float dt = fminf(GetFrameTime(), 1.f / 20.f);
+            frames++;
             Audio::Update(config);
 
             switch (state) {
@@ -170,6 +175,10 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (dev.bench && frames > 0) {
+            double s = GetTime() - loopStart;
+            TraceLog(LOG_INFO, "DEV: %ld frames, %.2f ms average, %.0f FPS", frames, s / frames * 1000.0, frames / s);
+        }
         if (!dev.any) ConfigIO::Save("data/config.ini", config);
     }
 
